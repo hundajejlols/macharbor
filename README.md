@@ -35,7 +35,7 @@ a "server mode" that tunes macOS for always-on use, and an installer.
 ## Install
 
 Download `macharbor-darwin-arm64` (Apple Silicon) or `macharbor-darwin-amd64`
-(Intel) from [Releases](../../releases), then:
+(Intel) from [Releases](https://github.com/hundajejlols/macharbor/releases), then:
 
 ```sh
 mkdir -p ~/macharbor
