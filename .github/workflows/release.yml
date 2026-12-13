@@ -1,9 +1,15 @@
 name: Release
 
 # Push a tag such as v0.1.0 to build both macOS binaries and publish a release.
+# To retry the release of an existing tag, run this workflow by hand with that tag.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, such as v0.1.0
+        required: true
 
 permissions:
   contents: write
@@ -13,8 +19,16 @@ jobs:
     # Releases are published from the public repository only.
     if: github.repository == 'hundajejlols/macharbor'
     runs-on: macos-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Check the tag name
+        run: |
+          echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
+            || { echo "::error::not a version tag: $TAG"; exit 1; }
       - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ env.TAG }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -26,22 +40,22 @@ jobs:
       - name: Test
         run: make web && (cd web && npm test) && make vet && go test -race ./...
       - name: Build
-        env:
-          VERSION: ${{ github.ref_name }}
         run: |
           mkdir -p dist
           for arch in arm64 amd64; do
             CGO_ENABLED=0 GOOS=darwin GOARCH=$arch \
-              go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+              go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
               -o "dist/macharbor-darwin-$arch" ./cmd/macharbor
           done
           (cd dist && shasum -a 256 macharbor-darwin-* > SHA256SUMS)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           # Notes: the CHANGELOG section for this version (without the leading "v").
           awk -v v="${TAG#v}" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
-          gh release create "$TAG" dist/* --title "MacHarbor $TAG" --notes-file notes.md \
-            $(case "$TAG" in *-*) echo --prerelease;; esac)
+          # A tag with a suffix, such as v0.2.0-rc.1, is a pre-release.
+          pre=
+          if [[ "$TAG" == *-* ]]; then pre=--prerelease; fi
+          gh release create "$TAG" dist/* --verify-tag --title "MacHarbor $TAG" \
+            --notes-file notes.md $pre
