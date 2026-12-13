@@ -1,0 +1,43 @@
+<script>
+  // Inline stroke icons (24×24 grid), decorative: always aria-hidden.
+  let { name, size = 16 } = $props();
+  const paths = {
+    play: 'M7 4.5v15l12-7.5z',
+    stop: 'M6.5 6.5h11v11h-11z',
+    restart: 'M20 11a8 8 0 1 0-2.3 5.7M20 4.5V11h-6.5',
+    trash: 'M4 7h16M9 7V4.5h6V7m-8.5 0 1 12.5h9l1-12.5M10 11v5.5M14 11v5.5',
+    plus: 'M12 5v14M5 12h14',
+    back: 'M15 5l-7 7 7 7',
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4.5V11h-6.5',
+    logout: 'M14 4.5h4.5v15H14M10 8l-4 4 4 4M6 12h10',
+    search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
+    close: 'M6 6l12 12M18 6 6 18',
+    box: 'M12 3 20 7.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+    terminal: 'M4 5h16v14H4zM7.5 9.5 10 12l-2.5 2.5M12 15h4.5',
+    layers: 'M12 4 21 9l-9 5-9-5zM3 14l9 5 9-5',
+    alert: 'M12 4 21.5 20h-19zM12 10v4.5M12 17.2v.3',
+    external: 'M14 4.5h5.5V10M19.5 4.5 11 13M17 14v5.5H4.5V7H10',
+    server: 'M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01',
+  };
+  const filled = new Set(['play', 'stop']);
+</script>
+
+<svg
+  class="icon"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  aria-hidden="true"
+  focusable="false"
+  fill={filled.has(name) ? 'currentColor' : 'none'}
+  stroke="currentColor"
+  stroke-width={filled.has(name) ? 1.2 : 1.8}
+  stroke-linecap="round"
+  stroke-linejoin="round"><path d={paths[name]} /></svg>
+
+<style>
+  .icon {
+    flex: none;
+    display: block;
+  }
+</style>

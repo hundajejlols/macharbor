@@ -1,0 +1,247 @@
+// Command macharbor turns a Mac into a homelab server.
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/hundajejlols/macharbor/internal/api"
+	"github.com/hundajejlols/macharbor/internal/auth"
+	"github.com/hundajejlols/macharbor/internal/config"
+	"github.com/hundajejlols/macharbor/internal/consolelogin"
+	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/execx"
+	"github.com/hundajejlols/macharbor/internal/hoststats"
+	"github.com/hundajejlols/macharbor/internal/metrics"
+	"github.com/hundajejlols/macharbor/internal/netx"
+	"github.com/hundajejlols/macharbor/internal/orbstack"
+)
+
+// version is set at build time: go build -ldflags "-X main.version=v0.1.0".
+var version = "dev"
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, "usage: macharbor <command> [flags]")
+	fmt.Fprintln(w, "commands:")
+	fmt.Fprintln(w, "  version   print version")
+	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle)")
+	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
+}
+
+func main() {
+	os.Exit(runWith(os.Args[1:], os.Stdin, os.Stderr))
+}
+
+func runWith(args []string, in *os.File, errw io.Writer) int {
+	if len(args) < 1 {
+		usage(errw)
+		return 2
+	}
+	switch args[0] {
+	case "version":
+		fmt.Println("macharbor", version)
+		return 0
+	case "admin":
+		return adminCmd(args[1:], in, errw)
+	case "serve":
+		return serve(args[1:], errw)
+	default:
+		usage(errw)
+		return 2
+	}
+}
+
+func serve(args []string, errw io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serveCtx(ctx, args, errw, nil)
+}
+
+// serveCtx runs the server until ctx is done. onListen, when non-nil, is
+// called with the bound address once the listener is open.
+func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(addr string)) int {
+	cfg := config.Default()
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	fs.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for MacHarbor data")
+	fs.StringVar(&cfg.Listen, "listen", cfg.Listen, "address to listen on")
+	allowTailscale := fs.Bool("allow-tailscale", false, "allow panel access from Tailscale (default: LAN only)")
+	consoleIdle := fs.Duration("console-idle", 15*time.Minute, "close an idle console after this long")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *consoleIdle < minConsoleIdle {
+		fmt.Fprintln(errw, "--console-idle must be at least 30s")
+		return 1
+	}
+	if err := cfg.Validate(); err != nil {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		fmt.Fprintln(errw, "Error:", err)
+		return 1
+	}
+	store, err := auth.OpenStore(filepath.Join(cfg.DataDir, "admin.json"))
+	if err != nil {
+		fmt.Fprintln(errw, "Error:", err)
+		return 1
+	}
+	if !store.Configured() {
+		fmt.Fprintln(errw, "Set a password first: macharbor admin set-password --user admin")
+		return 1
+	}
+	logins, err := consolelogin.Open(filepath.Join(cfg.DataDir, "console-logins.json"))
+	if err != nil {
+		fmt.Fprintln(errw, "Error: console logins:", err)
+		return 1
+	}
+
+	hostname, _ := os.Hostname()
+	mdns := netx.MDNSName(hostname, func() (string, error) {
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return netx.LocalHostName(lctx, execx.OSRunner{})
+	})
+	cert, err := netx.LoadOrCreateCert(filepath.Join(cfg.DataDir, "tls"), netx.CertHosts(mdns, hostname, interfaceIPs()))
+	if err != nil {
+		fmt.Fprintln(errw, "Certificate error:", err)
+		return 1
+	}
+
+	cfg.ResolveBins()
+	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
+	reg := engine.NewRegistry(prov)
+	sampler := hoststats.NewSampler()
+	metricStore := metrics.NewStore()
+	collector := &metrics.Collector{
+		Store:    metricStore,
+		Host:     sampler,
+		Registry: reg,
+		Path:     filepath.Join(cfg.DataDir, "metrics.json"),
+	}
+	collector.LoadFile()
+	consoles := api.NewConsoles()
+	handler := netx.LANOnly(api.NewServer(reg, api.Options{
+		Version:       version,
+		Host:          sampler,
+		Metrics:       metricStore,
+		Auth:          store,
+		Sessions:      auth.NewSessions(time.Now),
+		Limiter:       auth.NewLimiter(time.Now),
+		CreateTimeout: 15 * time.Minute,
+		ActionTimeout: 2 * time.Minute,
+		ConsoleIdle:   *consoleIdle,
+		Consoles:      consoles,
+		ConsoleLogins: logins,
+	}), netx.LocalPrefixes(), *allowTailscale)
+
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
+		Handler:           handler,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		WriteTimeout:      0, // SSE and long creates
+		MaxHeaderBytes:    64 << 10,
+	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		fmt.Fprintln(errw, "Error:", err)
+		return 1
+	}
+
+	if onListen != nil {
+		onListen(ln.Addr().String())
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	slog.Info("MacHarbor listening", "url", "https://"+displayHost(mdns)+":"+port)
+	if *allowTailscale {
+		for _, ip := range netx.TailscaleAddrs(interfaceIPs()) {
+			if ip.Is4() {
+				slog.Info("Tailscale access enabled", "url", "https://"+ip.String()+":"+port)
+			}
+		}
+	}
+
+	// The collector samples from start, independent of open panels. Stopping
+	// it (cancel + wait) saves the history once, before returning.
+	collectCtx, stopCollect := context.WithCancel(ctx)
+	collectDone := make(chan struct{})
+	go func() { defer close(collectDone); collector.Run(collectCtx) }()
+	stopCollector := func() { stopCollect(); <-collectDone }
+	defer stopCollector()
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ServeTLS(ln, "", "") }()
+	select {
+	case err := <-errc:
+		cancelBase()
+		fmt.Fprintln(errw, "Server error:", err)
+		return 1
+	case <-ctx.Done():
+	}
+	// Cancelling the base context ends long-lived requests (SSE streams of
+	// open panel tabs), so Shutdown only waits for short in-flight requests.
+	cancelBase()
+	// Hijacked console connections are not tracked by Shutdown; they end
+	// with the base context, so wait for their cleanup here.
+	if !consoles.Wait(8 * time.Second) {
+		slog.Warn("consoles still closing at shutdown")
+	}
+	shCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		slog.Warn("shutdown timed out, closing connections", "err", err)
+		_ = srv.Close()
+	}
+	return 0
+}
+
+const (
+	shutdownTimeout = 10 * time.Second
+	minConsoleIdle  = 30 * time.Second
+)
+
+// displayHost is the host shown in the startup URL: the mDNS name, or
+// localhost when none is known.
+func displayHost(mdnsName string) string {
+	if mdnsName == "" {
+		return "localhost"
+	}
+	return mdnsName
+}
+
+// interfaceIPs returns the IPs of all network interfaces.
+func interfaceIPs() []netip.Addr {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var ips []netip.Addr
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok {
+			if a, ok := netip.AddrFromSlice(ipn.IP); ok {
+				ips = append(ips, a)
+			}
+		}
+	}
+	return ips
+}

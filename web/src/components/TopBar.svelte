@@ -1,0 +1,182 @@
+<script>
+  import { dismissable } from '../lib/dismiss.js';
+  import { live } from '../lib/live.svelte.js';
+  import { link } from '../lib/router.svelte.js';
+
+  // treeOpen / ontoggletree drive the object drawer below 900 px.
+  let { username, version = '', onlogout, treeOpen = false, ontoggletree } = $props();
+
+  let menuOpen = $state(false);
+  let menuButton = $state();
+
+  function closeMenu(e) {
+    menuOpen = false;
+    // Escape returns focus to the toggle; a click elsewhere keeps its target.
+    if (e?.type === 'keydown') menuButton?.focus();
+  }
+
+  function onmenufocusout(e) {
+    if (!e.currentTarget.contains(e.relatedTarget)) menuOpen = false;
+  }
+</script>
+
+<header class="top">
+  <a class="brand" href="/" use:link>
+    <span class="mark" aria-hidden="true"></span>
+    <span>MacHarbor</span>
+  </a>
+  {#if live.host}<span class="host" title="Host">{live.host.hostname}</span>{/if}
+  {#if live.reconnecting}
+    <span class="reconnect" role="status" title="Reconnecting…"><span class="spinner" aria-hidden="true"></span><span class="reconnect-text">Reconnecting…</span></span>
+  {/if}
+
+  <button
+    class="btn tree-toggle"
+    type="button"
+    aria-expanded={treeOpen}
+    aria-controls="tree"
+    onclick={ontoggletree}
+  >☰ Objects</button>
+
+  <div class="sp"></div>
+
+  <nav class="actions" aria-label="Create">
+    <a class="btn btn-primary" href="/new/container" use:link>＋ Create container</a>
+    <a class="btn" href="/new/machine" use:link>＋ Linux machine</a>
+    <a class="btn" href="/new/compose" use:link>＋ Compose</a>
+  </nav>
+
+  <div class="menu" onfocusout={onmenufocusout}>
+    <button
+      class="btn"
+      type="button"
+      bind:this={menuButton}
+      aria-expanded={menuOpen}
+      aria-controls={menuOpen ? 'user-menu' : undefined}
+      title="Logged-in user"
+      onclick={() => (menuOpen = !menuOpen)}
+    >{username} ▾</button>
+    {#if menuOpen}
+      <div
+        class="menu-panel"
+        id="user-menu"
+        use:dismissable={{ onclose: closeMenu, ignore: () => [menuButton] }}
+      >
+        {#if version}<div class="version">MacHarbor {version}</div>{/if}
+        <button class="item" type="button" onclick={onlogout}>Log out</button>
+      </div>
+    {/if}
+  </div>
+</header>
+
+<style>
+  .top {
+    min-height: var(--top-h);
+    padding: 0.35rem var(--sp-3);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2) 14px;
+    background: var(--top-bg);
+    border-bottom: 1px solid var(--top-border);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    color: var(--text);
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .brand:hover {
+    text-decoration: none;
+  }
+  .mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  }
+  .host {
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .reconnect {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--warn);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .sp {
+    flex: 1;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+  .tree-toggle {
+    display: none;
+  }
+  .menu {
+    position: relative;
+  }
+  .menu-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 40;
+    min-width: 10rem;
+    padding: var(--sp-1) 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+  }
+  .version {
+    padding: 0.4rem var(--sp-3);
+    color: var(--text-3);
+    font-size: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .item {
+    display: block;
+    width: 100%;
+    padding: 0.4rem var(--sp-3);
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .item:hover {
+    background: var(--surface-hover);
+  }
+  @media (max-width: 900px) {
+    .tree-toggle {
+      display: inline-flex;
+    }
+  }
+  @media (max-width: 640px) {
+    .host {
+      display: none;
+    }
+    /* Phones: spinner only; the text stays for screen readers. */
+    .reconnect-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .actions {
+      order: 3;
+      width: 100%;
+    }
+  }
+</style>

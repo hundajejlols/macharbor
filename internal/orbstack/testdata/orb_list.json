@@ -1,0 +1,5 @@
+[
+  {"name": "dev", "state": "running", "image": {"distro": "ubuntu", "version": "24.04", "arch": "arm64"}},
+  {"name": "old", "state": "stopped", "image": {"distro": "alpine", "version": "", "arch": "arm64"}},
+  {"name": "weird", "state": "creating", "image": {"distro": "debian", "version": "bookworm", "arch": "arm64"}}
+]

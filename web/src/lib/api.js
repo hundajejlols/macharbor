@@ -1,0 +1,101 @@
+// Thin fetch wrapper for the MacHarbor API.
+//
+// - Mutations carry the X-CSRF-Token header (token from /api/me or login).
+// - A 401 (except from the login form itself) emits "unauthorized" on
+//   `events`, which the App uses to switch to the login screen.
+// - Failures throw ApiError whose message is the API's `error` text.
+
+export const events = new EventTarget();
+
+let csrf = '';
+
+export function setCsrf(token) {
+  csrf = token || '';
+}
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ApiError';
+    this.error = message;
+    this.status = status;
+  }
+}
+
+const SAFE = new Set(['GET', 'HEAD']);
+
+export async function request(method, path, body, { signal } = {}) {
+  const headers = { Accept: 'application/json, text/plain' };
+  const init = { method, headers, credentials: 'same-origin', cache: 'no-store', signal };
+  if (!SAFE.has(method)) headers['X-CSRF-Token'] = csrf;
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    throw new ApiError('Cannot reach the server', 0);
+  }
+
+  if (res.status === 401 && path !== '/api/login') {
+    events.dispatchEvent(new Event('unauthorized'));
+  }
+  if (!res.ok) {
+    let msg = '';
+    try {
+      msg = (await res.json())?.error || '';
+    } catch {
+      // not JSON
+    }
+    throw new ApiError(msg || `Server error (${res.status})`, res.status);
+  }
+  if (res.status === 204) return null;
+  const type = res.headers.get('Content-Type') || '';
+  return type.includes('application/json') ? res.json() : res.text();
+}
+
+// workloadPath builds /api/workloads/<id>[/<action>] keeping the ID's
+// slashes as path separators (the server routes on {id...}).
+export function workloadPath(id, action) {
+  const segs = String(id).split('/').map(encodeURIComponent).join('/');
+  return `/api/workloads/${segs}` + (action ? `/${action}` : '');
+}
+
+export const api = {
+  async login(username, password) {
+    const out = await request('POST', '/api/login', { username, password });
+    setCsrf(out.csrf);
+    return out;
+  },
+  async me() {
+    const out = await request('GET', '/api/me');
+    setCsrf(out.csrf);
+    return out;
+  },
+  async logout() {
+    try {
+      await request('POST', '/api/logout');
+    } finally {
+      setCsrf('');
+    }
+  },
+  workloads: () => request('GET', '/api/workloads'),
+  action: (id, action) => request('POST', workloadPath(id, action)),
+  remove: (id) => request('DELETE', workloadPath(id)),
+  consoleLogin: (id) => request('GET', workloadPath(id, 'console-login')),
+  setConsoleLogin: (id, { user, password, panelPassword }) =>
+    request('PUT', workloadPath(id, 'console-login'), { user, password, panelPassword }),
+  removeConsoleLogin: (id, panelPassword) => request('DELETE', workloadPath(id, 'console-login'), { panelPassword }),
+  logs: (id, tail = 200) => request('GET', workloadPath(id, 'logs') + `?tail=${tail}`),
+  createContainer: (spec, console) => request('POST', '/api/containers', { ...spec, console }),
+  createCompose: (project, yaml, console) => request('POST', '/api/compose', { project, yaml, console }),
+  createMachine: (distro, name, console) => request('POST', '/api/machines', { distro, name, console }),
+  distros: () => request('GET', '/api/machines/distros'),
+  // History of a target ("host" or a workload ID) over hour|day|week|month|year.
+  metrics: (target, range, { signal } = {}) =>
+    request('GET', `/api/metrics?target=${encodeURIComponent(target)}&range=${encodeURIComponent(range)}`, undefined, { signal }),
+};

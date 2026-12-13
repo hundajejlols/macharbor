@@ -1,0 +1,144 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/hundajejlols/macharbor/internal/execx"
+)
+
+type fakeProv struct {
+	name   string
+	avail  bool
+	ws     []Workload
+	listEr error
+}
+
+func (f *fakeProv) Name() string { return f.name }
+func (f *fakeProv) Status(context.Context) EngineStatus {
+	return EngineStatus{Engine: f.name, Available: f.avail}
+}
+func (f *fakeProv) List(context.Context) ([]Workload, error) { return f.ws, f.listEr }
+func (f *fakeProv) Start(context.Context, string) error      { return nil }
+func (f *fakeProv) Stop(context.Context, string) error       { return nil }
+func (f *fakeProv) Restart(context.Context, string) error    { return nil }
+func (f *fakeProv) Remove(context.Context, string) error     { return nil }
+func (f *fakeProv) Logs(context.Context, string, int) ([]byte, error) {
+	return nil, nil
+}
+
+type fakeCreatorProv struct{ fakeProv }
+
+func (*fakeCreatorProv) CreateContainer(context.Context, ContainerSpec) (string, error) {
+	return "", nil
+}
+func (*fakeCreatorProv) CreateCompose(context.Context, string, []byte) error { return nil }
+func (*fakeCreatorProv) CreateMachine(context.Context, string, string, string, string) error {
+	return nil
+}
+func (*fakeCreatorProv) Distros() []string { return nil }
+
+func TestRegistryListSortsAndSkipsUnavailable(t *testing.T) {
+	a := &fakeProv{name: "a", avail: true, ws: []Workload{{Name: "z"}, {Name: "b"}}}
+	b := &fakeProv{name: "b", avail: false, ws: []Workload{{Name: "hidden"}}}
+	r := NewRegistry(a, b)
+	got, err := r.List(context.Background())
+	if err != nil || len(got) != 2 || got[0].Name != "b" || got[1].Name != "z" {
+		t.Fatalf("got %v %v", got, err)
+	}
+	if len(r.Statuses(context.Background())) != 2 {
+		t.Fatal("statuses")
+	}
+}
+
+func TestRegistryListEmptyNonNil(t *testing.T) {
+	got, err := NewRegistry().List(context.Background())
+	if err != nil || got == nil {
+		t.Fatalf("got %#v %v", got, err)
+	}
+}
+
+func TestRegistryListErrorMarksEngineUnavailable(t *testing.T) {
+	bad := &fakeProv{name: "a", avail: true, listEr: &execx.ExitError{Code: 1, Stderr: "boom\n"}}
+	bad2 := &fakeProv{name: "c", avail: true, listEr: errors.New("secret internals")}
+	good := &fakeProv{name: "b", avail: true, ws: []Workload{{Name: "x"}}}
+	sts, ws, err := NewRegistry(bad, good, bad2).Snapshot(context.Background())
+	if err != nil || len(ws) != 1 || ws[0].Name != "x" || len(sts) != 3 {
+		t.Fatalf("%v %v %v", sts, ws, err)
+	}
+	if sts[0].Available || sts[0].Reason != "Could not fetch the list: boom" {
+		t.Fatalf("%+v", sts[0])
+	}
+	if !sts[1].Available || sts[2].Available || sts[2].Reason != "Could not fetch the list" {
+		t.Fatalf("%+v", sts)
+	}
+}
+
+func TestRegistryProviderRouting(t *testing.T) {
+	a := &fakeProv{name: "orbstack"}
+	r := NewRegistry(a)
+	p, err := r.Provider("orbstack/container/x")
+	if err != nil || p != Provider(a) {
+		t.Fatal(p, err)
+	}
+	for _, id := range []string{"nope/container/x", "", "orbstack"} {
+		if _, err := r.Provider(id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%q: %v", id, err)
+		}
+	}
+}
+
+func TestRegistryCreator(t *testing.T) {
+	if _, ok := NewRegistry(&fakeProv{name: "a"}).Creator(); ok {
+		t.Fatal("unexpected creator")
+	}
+	c := &fakeCreatorProv{fakeProv{name: "c"}}
+	got, ok := NewRegistry(&fakeProv{name: "a"}, c).Creator()
+	if !ok || got != Creator(c) {
+		t.Fatal("expected creator")
+	}
+}
+
+type countingProv struct {
+	fakeProv
+	statusCalls int
+}
+
+func (c *countingProv) Status(ctx context.Context) EngineStatus {
+	c.statusCalls++
+	return c.fakeProv.Status(ctx)
+}
+
+func TestRegistrySnapshotCallsStatusOnce(t *testing.T) {
+	a := &countingProv{fakeProv: fakeProv{name: "a", avail: true, ws: []Workload{{Name: "x"}}}}
+	b := &countingProv{fakeProv: fakeProv{name: "b", avail: false, ws: []Workload{{Name: "hidden"}}}}
+	sts, ws, err := NewRegistry(a, b).Snapshot(context.Background())
+	if err != nil || len(sts) != 2 || len(ws) != 1 || ws[0].Name != "x" {
+		t.Fatalf("%v %v %v", sts, ws, err)
+	}
+	if a.statusCalls != 1 || b.statusCalls != 1 {
+		t.Fatalf("status calls %d %d", a.statusCalls, b.statusCalls)
+	}
+}
+
+func TestRegistryListErrorReasonTruncated(t *testing.T) {
+	long := strings.Repeat("é", 250)
+	cases := map[string]string{
+		"\n\n  first line  \nsecond line\n": "Could not fetch the list: first line",
+		long + "\nrest":                     "Could not fetch the list: " + strings.Repeat("é", 200) + "…",
+		strings.Repeat("x", 200):            "Could not fetch the list: " + strings.Repeat("x", 200),
+		"   \n  ":                           "Could not fetch the list",
+	}
+	for stderr, want := range cases {
+		p := &fakeProv{name: "e", avail: true, listEr: &execx.ExitError{Code: 1, Stderr: stderr}}
+		sts, _, err := NewRegistry(p).Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sts[0].Reason != want {
+			t.Errorf("stderr %q: reason %q, want %q", stderr, sts[0].Reason, want)
+		}
+	}
+}

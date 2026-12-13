@@ -1,0 +1,273 @@
+<script>
+  import ConfirmDelete from './components/ConfirmDelete.svelte';
+  import Notices from './components/Notices.svelte';
+  import ResourceTree from './components/ResourceTree.svelte';
+  import TopBar from './components/TopBar.svelte';
+  import { dismissable } from './lib/dismiss.js';
+  import { api, events } from './lib/api.js';
+  import { refresh, reset, start } from './lib/live.svelte.js';
+  import { notify } from './lib/notices.svelte.js';
+  import { createLogout } from './lib/session.js';
+  import { tick } from 'svelte';
+  import { link, navigate, router } from './lib/router.svelte.js';
+  import CreateCompose from './routes/CreateCompose.svelte';
+  import CreateContainer from './routes/CreateContainer.svelte';
+  import CreateMachine from './routes/CreateMachine.svelte';
+  import Detail from './routes/Detail.svelte';
+  import Login from './routes/Login.svelte';
+  import Overview from './routes/Overview.svelte';
+
+  let phase = $state('loading'); // loading | login | app
+  let username = $state('');
+  let version = $state('');
+  let expired = $state(false);
+  let deleting = $state(null);
+  let bootError = $state('');
+  let treeOpen = $state(false); // object drawer, below 900 px only
+  let chromeH = $state(0); // height of the sticky top bars
+  let treeToggle = null;
+
+  async function boot() {
+    bootError = '';
+    try {
+      const me = await api.me();
+      username = me.username;
+      version = me.version || '';
+      phase = 'app';
+    } catch (e) {
+      if (e.status === 401) phase = 'login';
+      else bootError = e.message;
+    }
+  }
+  boot();
+
+  // Live data is stopped before the server session ends, and 401s during a
+  // deliberate logout are not reported as an expired session.
+  const session = createLogout({ stopLive: reset, apiLogout: () => api.logout() });
+
+  // Any 401 from the API (expired session) returns to the login screen.
+  $effect(() => {
+    const onUnauthorized = () => {
+      if (session.isSessionExpiry(phase)) {
+        expired = true;
+        phase = 'login';
+      }
+    };
+    events.addEventListener('unauthorized', onUnauthorized);
+    return () => events.removeEventListener('unauthorized', onUnauthorized);
+  });
+
+  // Live data runs only while logged in; closed on logout/unmount.
+  $effect(() => {
+    if (phase !== 'app') return;
+    start();
+    return () => reset();
+  });
+
+  function onlogin(name) {
+    username = name;
+    api.me().then((me) => (version = me.version || '')).catch(() => {});
+    expired = false;
+    phase = 'app';
+  }
+
+  async function logout() {
+    await session.logout();
+    expired = false;
+    deleting = null;
+    phase = 'login';
+    navigate('/', { replace: true });
+  }
+
+  function ondeleted(w) {
+    notify(`Deleted ${w.name}`, 'success');
+    if (router.route.name === 'detail') navigate('/', { replace: true });
+    refresh();
+  }
+
+  const titles = {
+    overview: 'Node',
+    'create-container': 'New container',
+    'create-compose': 'New Compose project',
+    'create-machine': 'New Linux machine',
+    detail: 'Details',
+    'not-found': 'Not found',
+  };
+  $effect(() => {
+    document.title = phase === 'app' ? `${titles[router.route.name]} · MacHarbor` : 'MacHarbor';
+  });
+
+  const ondelete = (w) => (deleting = w);
+
+  // Navigating closes the drawer.
+  $effect(() => {
+    router.path;
+    treeOpen = false;
+  });
+
+  async function toggleTree(e) {
+    treeToggle = e.currentTarget;
+    treeOpen = !treeOpen;
+    // The opened drawer takes focus (its filter field).
+    if (treeOpen) {
+      await tick();
+      document.getElementById('tree-filter')?.focus();
+    }
+  }
+
+  // A tree link was activated: close the drawer. Re-picking the current page
+  // does not change the route, so the route effect alone would not close it;
+  // focus moves to the content instead of staying in the hidden drawer.
+  function onpick(e) {
+    // Only client-side routed clicks (link prevents the default); a modified
+    // click opening a new tab leaves the drawer as it is.
+    if (!treeOpen || !e.defaultPrevented) return;
+    treeOpen = false;
+    document.getElementById('content')?.focus({ preventScroll: true });
+  }
+
+  function closeTree(e) {
+    treeOpen = false;
+    if (e?.type === 'keydown') treeToggle?.focus();
+  }
+</script>
+
+{#if phase === 'loading'}
+  <div class="boot" role="status">
+    {#if bootError}
+      <p class="alert" role="alert">{bootError}</p>
+      <button class="btn" type="button" onclick={boot}>Try again</button>
+    {:else}
+      <span class="spinner" aria-hidden="true"></span><span>Connecting to the server…</span>
+    {/if}
+  </div>
+{:else if phase === 'login'}
+  <Login {onlogin} {expired} />
+{:else}
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="chrome" bind:clientHeight={chromeH}>
+    <TopBar {username} {version} onlogout={logout} {treeOpen} ontoggletree={toggleTree} />
+  </div>
+  <div class="main" style="--chrome-h:{chromeH}px">
+    {#if treeOpen}<div class="tree-backdrop" aria-hidden="true"></div>{/if}
+    <!-- Resource tree. Below 900 px it is a drawer. -->
+    <aside
+      class="tree"
+      class:open={treeOpen}
+      id="tree"
+      aria-label="Objects"
+      use:dismissable={{ onclose: (e) => treeOpen && closeTree(e), ignore: () => [treeToggle] }}
+    >
+      <ResourceTree {onpick} />
+    </aside>
+    <div id="content" tabindex="-1">
+      {#key router.route.name + (router.route.params.id || '')}
+        {#if router.route.name === 'overview'}
+          <Overview {ondelete} />
+        {:else if router.route.name === 'detail'}
+          <Detail id={router.route.params.id} {ondelete} />
+        {:else if router.route.name === 'create-container'}
+          <CreateContainer />
+        {:else if router.route.name === 'create-compose'}
+          <CreateCompose />
+        {:else if router.route.name === 'create-machine'}
+          <CreateMachine />
+        {:else}
+          <main class="page">
+            <h1>Page not found</h1>
+            <p class="hint"><a href="/" use:link>Back to the node</a></p>
+          </main>
+        {/if}
+      {/key}
+    </div>
+  </div>
+  {#if deleting}
+    <ConfirmDelete workload={deleting} onclose={() => (deleting = null)} {ondeleted} />
+  {/if}
+{/if}
+<Notices />
+
+<style>
+  .boot {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-3);
+    color: var(--text-2);
+  }
+  .skip {
+    position: absolute;
+    left: var(--sp-2);
+    top: -3rem;
+    z-index: 100;
+    padding: var(--sp-2) var(--sp-3);
+    background: var(--surface);
+    border-radius: var(--radius);
+  }
+  .skip:focus {
+    top: var(--sp-2);
+  }
+  #content:focus {
+    outline: none;
+  }
+  .chrome {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .main {
+    display: grid;
+    grid-template-columns: var(--tree-w) minmax(0, 1fr);
+    align-items: start;
+  }
+  .tree {
+    position: sticky;
+    top: var(--chrome-h);
+    height: calc(100vh - var(--chrome-h));
+    overflow: auto;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 6px 0;
+  }
+  .tree-backdrop {
+    display: none;
+  }
+  @media (max-width: 900px) {
+    .main {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .tree {
+      position: fixed;
+      left: 0;
+      top: var(--chrome-h);
+      bottom: 0;
+      z-index: 15;
+      width: min(var(--tree-w), 85vw);
+      height: auto;
+      box-shadow: var(--shadow-lg);
+      transform: translateX(-100%);
+      visibility: hidden;
+      transition:
+        transform 0.15s ease-out,
+        visibility 0.15s;
+    }
+    .tree.open {
+      transform: none;
+      visibility: visible;
+    }
+    .tree-backdrop {
+      display: block;
+      position: fixed;
+      inset: var(--chrome-h) 0 0 0;
+      z-index: 14;
+      background: var(--backdrop);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tree {
+      transition: none;
+    }
+  }
+</style>

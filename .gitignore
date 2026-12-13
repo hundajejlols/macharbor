@@ -1,0 +1,6 @@
+.DS_Store
+/macharbor
+web/node_modules/
+web/dist/*
+!web/dist/.keep
+macharbor.log

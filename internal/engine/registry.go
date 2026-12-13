@@ -1,0 +1,120 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+
+	"github.com/hundajejlols/macharbor/internal/execx"
+)
+
+// Registry routes workload operations to registered providers.
+type Registry struct {
+	providers []Provider
+}
+
+// NewRegistry builds a registry from providers.
+func NewRegistry(ps ...Provider) *Registry {
+	return &Registry{providers: ps}
+}
+
+// Statuses returns the status of every provider (never nil).
+func (r *Registry) Statuses(ctx context.Context) []EngineStatus {
+	out := make([]EngineStatus, 0, len(r.providers))
+	for _, p := range r.providers {
+		out = append(out, p.Status(ctx))
+	}
+	return out
+}
+
+// A provider whose List fails is reported as unavailable (with a reason) and
+// its workloads are omitted; the snapshot itself does not fail.
+//
+// Snapshot queries each provider's Status exactly once and lists workloads
+// of the providers that reported Available. Workloads are sorted by Name;
+// neither slice is nil, and every workload's Ports is non-nil.
+func (r *Registry) Snapshot(ctx context.Context) ([]EngineStatus, []Workload, error) {
+	sts := make([]EngineStatus, 0, len(r.providers))
+	out := []Workload{}
+	for _, p := range r.providers {
+		st := p.Status(ctx)
+		sts = append(sts, st)
+		if !st.Available {
+			continue
+		}
+		ws, err := p.List(ctx)
+		if err != nil {
+			// A failing provider degrades to "unavailable"; it must not
+			// hide the other providers or the engine statuses.
+			slog.Error("list workloads", "engine", p.Name(), "err", err)
+			st.Available = false
+			st.Reason = "Could not fetch the list"
+			var ee *execx.ExitError
+			if errors.As(err, &ee) {
+				if line := firstLine(ee.Stderr, maxReasonRunes); line != "" {
+					st.Reason += ": " + line
+				}
+			}
+			sts[len(sts)-1] = st
+			continue
+		}
+		out = append(out, ws...)
+	}
+	for i := range out {
+		if out[i].Ports == nil {
+			out[i].Ports = []string{}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return sts, out, nil
+}
+
+// maxReasonRunes caps the stderr excerpt shown in an engine's Reason.
+const maxReasonRunes = 200
+
+// firstLine returns the first non-empty line of s, trimmed and cut to max
+// runes (with "…" appended when cut).
+func firstLine(s string, max int) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			if r := []rune(l); len(r) > max {
+				return string(r[:max]) + "…"
+			}
+			return l
+		}
+	}
+	return ""
+}
+
+// List merges workloads of all available providers, sorted by Name.
+// The result is never nil.
+func (r *Registry) List(ctx context.Context) ([]Workload, error) {
+	_, ws, err := r.Snapshot(ctx)
+	return ws, err
+}
+
+// Provider routes a full workload ID by the prefix before the first "/".
+func (r *Registry) Provider(id string) (Provider, error) {
+	prefix, _, ok := strings.Cut(id, "/")
+	if ok {
+		for _, p := range r.providers {
+			if p.Name() == prefix {
+				return p, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("%w: %q", ErrNotFound, id)
+}
+
+// Creator returns the first registered provider that can create workloads.
+func (r *Registry) Creator() (Creator, bool) {
+	for _, p := range r.providers {
+		if c, ok := p.(Creator); ok {
+			return c, true
+		}
+	}
+	return nil, false
+}

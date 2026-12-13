@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to MacHarbor are listed here. Versions follow
+[Semantic Versioning](https://semver.org); until 1.0, a minor version may break
+things.
+
+## [0.1.0] - unreleased
+
+First public release.
+
+- Web panel over HTTPS (self-signed certificate) with one administrator account,
+  login rate limiting, and access from the local network only (`--allow-tailscale`
+  to also allow your tailnet).
+- Overview of the Mac and all OrbStack containers, Compose projects and Linux
+  machines, updated live.
+- Create containers, Compose projects and Linux machines; start, stop, restart,
+  delete; container logs.
+- CPU, memory and network charts for the host and each workload (hour, day, week),
+  kept across restarts.
+- Console tab: a terminal in the browser for running containers and machines.
+- Console login: machines created in the panel use their own Linux login;
+  containers and Compose projects use a login stored by MacHarbor (bcrypt hash);
+  other objects ask for the panel account. Existing objects can get, change or
+  lose a console login from their Summary tab.
+- launchd user agent installer (`deploy/launchd/install.sh`).
+- `macharbor version` and the panel's user menu show the version.
+
+A login session ends 12 hours after the last panel request. Typing in a console
+or watching live updates does not count as activity, so a console left open
+alone ends with "Logged out" after 12 hours.
+
+Known limitations, planned for 0.1.x:
+
+- The login limiter counts each IPv6 address separately; a client with many
+  addresses in one /64 gets more attempts.
+- The local-network check recognises VPN tunnels by interface name only.
+- Container logs, Docker labels containing commas and very large metric
+  history files are handled without size limits.
