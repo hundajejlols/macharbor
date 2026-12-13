@@ -4,7 +4,7 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-13
 
 First public release.
 
