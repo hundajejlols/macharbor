@@ -4,6 +4,13 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
+## [0.1.1] - 2026-12-13
+
+- Releases now include the launchd scripts (`macharbor-launchd-install.sh` and
+  `macharbor-launchd-uninstall.sh`, listed in `SHA256SUMS`), so "Start at
+  login" works with a downloaded binary, without a clone of the repository.
+- README: install with `curl` and check the download against `SHA256SUMS`.
+
 ## [0.1.0] - 2026-12-13
 
 First public release.

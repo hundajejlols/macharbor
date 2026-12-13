@@ -47,7 +47,11 @@ jobs:
               go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
               -o "dist/macharbor-darwin-$arch" ./cmd/macharbor
           done
-          (cd dist && shasum -a 256 macharbor-darwin-* > SHA256SUMS)
+          # The launchd scripts ship with every release, so "Start at login"
+          # works without a clone of the repository.
+          install -m 755 deploy/launchd/install.sh dist/macharbor-launchd-install.sh
+          install -m 755 deploy/launchd/uninstall.sh dist/macharbor-launchd-uninstall.sh
+          (cd dist && shasum -a 256 macharbor-* > SHA256SUMS)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

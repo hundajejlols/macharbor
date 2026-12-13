@@ -34,15 +34,21 @@ a "server mode" that tunes macOS for always-on use, and an installer.
 
 ## Install
 
-Download `macharbor-darwin-arm64` (Apple Silicon) or `macharbor-darwin-amd64`
-(Intel) from [Releases](https://github.com/hundajejlols/macharbor/releases), then:
+On Apple Silicon (on an Intel Mac, use `macharbor-darwin-amd64` instead):
 
 ```sh
-mkdir -p ~/macharbor
-mv ~/Downloads/macharbor-darwin-arm64 ~/macharbor/macharbor
-chmod +x ~/macharbor/macharbor
-xattr -d com.apple.quarantine ~/macharbor/macharbor   # the binary is not notarized yet
+mkdir -p ~/macharbor && cd ~/macharbor
+base=https://github.com/hundajejlols/macharbor/releases/latest/download
+curl -fsSLO "$base/macharbor-darwin-arm64"
+curl -fsSLO "$base/SHA256SUMS"
+shasum -a 256 -c SHA256SUMS --ignore-missing   # must print "OK"
+mv macharbor-darwin-arm64 macharbor && chmod +x macharbor
 ```
+
+If you download the binary with a browser from
+[Releases](https://github.com/hundajejlols/macharbor/releases) instead, macOS
+quarantines it because it is not notarized yet; clear that once with
+`xattr -d com.apple.quarantine ~/macharbor/macharbor`.
 
 Or build it yourself:
 
@@ -95,13 +101,22 @@ Report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## Start at login
 
-`deploy/launchd/install.sh` installs MacHarbor as a launchd user agent. It starts
-`macharbor serve` when you log in and starts it again within 10 seconds if it
-exits with an error (a crash, a port in use, no password set yet):
+The launchd scripts are part of every release. `macharbor-launchd-install.sh`
+installs MacHarbor as a launchd user agent: it starts `macharbor serve` when
+you log in and starts it again within 10 seconds if it exits with an error (a
+crash, a port in use, no password set yet):
 
 ```sh
-deploy/launchd/install.sh "$HOME/macharbor/macharbor" --allow-tailscale
+cd ~/macharbor
+base=https://github.com/hundajejlols/macharbor/releases/latest/download
+curl -fsSLO "$base/macharbor-launchd-install.sh"
+curl -fsSLO "$base/macharbor-launchd-uninstall.sh"
+shasum -a 256 -c SHA256SUMS --ignore-missing   # must print "OK" for each file
+sh macharbor-launchd-install.sh "$HOME/macharbor/macharbor" --allow-tailscale
 ```
+
+In a clone of the repository the same scripts are `deploy/launchd/install.sh`
+and `deploy/launchd/uninstall.sh`.
 
 Use absolute paths in flags such as `--data-dir`. Running the script again
 replaces the installed agent.
@@ -109,7 +124,7 @@ replaces the installed agent.
 - Status: `launchctl print gui/$(id -u)/com.macharbor.serve`
 - Restart (for example after `macharbor admin set-password` or a new binary):
   `launchctl kickstart -k gui/$(id -u)/com.macharbor.serve`
-- Remove: `deploy/launchd/uninstall.sh`
+- Remove: `sh ~/macharbor/macharbor-launchd-uninstall.sh`
 - Log: `macharbor.log` next to the binary. It is not rotated.
 
 A clean stop (`kill <pid>`, `launchctl kill TERM …`) is not restarted: MacHarbor
