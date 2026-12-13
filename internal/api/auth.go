@@ -93,8 +93,9 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+// handleLogin checks the credentials and starts a session. requireAuth has
+// already set Cache-Control: no-store, as for every /api/* answer.
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
 	// A page on another site can send text/plain or form posts here without a
 	// CORS preflight. Refusing them before the limiter stops such a page from
 	// locking the administrator out; a browser always sends Origin on them.

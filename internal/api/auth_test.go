@@ -326,6 +326,8 @@ func TestAPIResponsesAreNotCached(t *testing.T) {
 		s.do("GET", "/api/me", ""),
 		s.do("GET", "/api/does-not-exist", ""),
 		unauthenticated(newAuthServer(t, engine.NewRegistry(&fake{})), "/api/me"),
+		newAuthServer(t, engine.NewRegistry(&fake{})).login(testUser, testPass, ""),         // 200
+		newAuthServer(t, engine.NewRegistry(&fake{})).login(testUser, "wrong", "1.2.3.4:5"), // 401
 	} {
 		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 			t.Errorf("%d: Cache-Control = %q", rec.Code, got)
