@@ -172,6 +172,8 @@ The code: `cmd/macharbor` (the command), `internal/api` (HTTP API and console),
 `internal/netx` (TLS and network access rules), `web/` (Svelte panel, embedded in
 the binary).
 
-## License
+## Author and license
 
-[MIT](LICENSE)
+MacHarbor is written by Arkadiusz Matuszewski
+([@hundajejlols](https://github.com/hundajejlols)) and released under the
+[MIT license](LICENSE).
