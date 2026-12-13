@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   release:
+    # Releases are published from the public repository only.
+    if: github.repository == 'hundajejlols/macharbor'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
