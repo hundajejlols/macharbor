@@ -4,6 +4,11 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
+## [0.1.2] - 2026-12-14
+
+- The panel shows the MacHarbor version next to its name, in the top left corner.
+- A rewritten README with a quick start in three steps.
+
 ## [0.1.1] - 2026-12-13
 
 - Releases now include the launchd scripts (`macharbor-launchd-install.sh` and

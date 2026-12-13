@@ -24,6 +24,7 @@
   <a class="brand" href="/" use:link>
     <span class="mark" aria-hidden="true"></span>
     <span>MacHarbor</span>
+    {#if version}<span class="ver" title="MacHarbor {version}">{version.replace(/^v/, '')}</span>{/if}
   </a>
   {#if live.host}<span class="host" title="Host">{live.host.hostname}</span>{/if}
   {#if live.reconnecting}
@@ -62,7 +63,6 @@
         id="user-menu"
         use:dismissable={{ onclose: closeMenu, ignore: () => [menuButton] }}
       >
-        {#if version}<div class="version">MacHarbor {version}</div>{/if}
         <button class="item" type="button" onclick={onlogout}>Log out</button>
       </div>
     {/if}
@@ -90,6 +90,13 @@
   }
   .brand:hover {
     text-decoration: none;
+  }
+  /* The version sits next to the name, like other server panels show it. */
+  .ver {
+    color: var(--text-3);
+    font-weight: 400;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
   .mark {
     width: 22px;
@@ -135,12 +142,6 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow-lg);
-  }
-  .version {
-    padding: 0.4rem var(--sp-3);
-    color: var(--text-3);
-    font-size: 12px;
-    border-bottom: 1px solid var(--border);
   }
   .item {
     display: block;
