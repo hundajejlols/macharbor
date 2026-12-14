@@ -11,7 +11,7 @@
   import { canConsole, consolePath } from '../lib/console.js';
   import { live } from '../lib/live.svelte.js';
   import { link } from '../lib/router.svelte.js';
-  import { detailTabs, hasStats, kindTitle, pickTab, workloadSample } from '../lib/detail.js';
+  import { detailTabs, hasStats, pickTab, workloadHeading, workloadSample } from '../lib/detail.js';
   import { barPercent, engineName } from '../lib/overview.js';
   import { KIND_LABEL, formatBytes, formatPercent, parsePorts, percentOf } from '../lib/format.js';
 
@@ -131,7 +131,7 @@
     <a class="back" href="/" use:link><Icon name="back" size={14} />Node</a>
     {#if w}
       <div class="title">
-        <h1 title={w.name}>{kindTitle(w.kind)} “{w.name}”</h1>
+        <h1 title={workloadHeading(w)}>{workloadHeading(w)}</h1>
         <StateBadge state={w.state} />
       </div>
       <WorkloadActions workload={w} {ondelete} labels />
@@ -171,6 +171,10 @@
       {#if current === 'summary'}
         <Box title="Information">
           <dl class="kv">
+            {#if w.vmid > 0}
+              <dt>ID</dt>
+              <dd class="mono num">{w.vmid}</dd>
+            {/if}
             <dt>Type</dt>
             <dd>{KIND_LABEL[w.kind] || w.kind}</dd>
             <dt>Engine</dt>
@@ -187,7 +191,7 @@
             {/if}
             <dt>Created by MacHarbor</dt>
             <dd>{w.createdByTool ? 'yes' : 'no'}</dd>
-            <dt>ID</dt>
+            <dt>Engine ID</dt>
             <dd class="mono wrap id">{w.id}</dd>
           </dl>
         </Box>

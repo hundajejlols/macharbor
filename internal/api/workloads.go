@@ -9,6 +9,7 @@ import (
 
 	"github.com/hundajejlols/macharbor/internal/consolelogin"
 	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/vmid"
 )
 
 // Payload is the {engines, workloads} document served by the API and SSE.
@@ -141,15 +142,20 @@ func (s *server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
 	defer cancel()
-	// Learn the name and kind first: the console login is keyed by name.
-	key := s.consoleKeyFor(ctx, p, id)
+	// Learn the name and kind first: console login and VMID are keyed by name.
+	consoleKey, vmidKey := s.keysFor(ctx, p, id)
 	if err := p.Remove(ctx, id); err != nil {
 		writeError(w, err)
 		return
 	}
-	if key != "" {
-		if err := s.opts.ConsoleLogins.Delete(key); err != nil {
-			slog.Error("delete console login", "key", key, "err", err)
+	if consoleKey != "" {
+		if err := s.opts.ConsoleLogins.Delete(consoleKey); err != nil {
+			slog.Error("delete console login", "key", consoleKey, "err", err)
+		}
+	}
+	if s.opts.VMIDs != nil && vmidKey != "" {
+		if err := s.opts.VMIDs.Delete(vmidKey); err != nil {
+			slog.Error("delete vmid", "key", vmidKey, "err", err)
 		}
 	}
 	s.opts.Metrics.Forget(id)
@@ -217,13 +223,13 @@ func (s *server) creator(w http.ResponseWriter) (engine.Creator, bool) {
 	return c, ok
 }
 
-// consoleKeyFor returns the console login key of the workload id ("" when it
-// has none or cannot be found).
-func (s *server) consoleKeyFor(ctx context.Context, p engine.Provider, id string) string {
+// keysFor returns the console login key and VMID key of workload id
+// ("" when absent or lookup fails) in a single List call.
+func (s *server) keysFor(ctx context.Context, p engine.Provider, id string) (consoleKey, vmidKey string) {
 	ws, err := p.List(ctx)
 	if err != nil {
-		slog.Warn("console login key lookup failed", "workload", id, "err", err)
-		return ""
+		slog.Warn("workload key lookup failed", "workload", id, "err", err)
+		return "", ""
 	}
 	for _, w := range ws {
 		if w.ID != id {
@@ -231,12 +237,13 @@ func (s *server) consoleKeyFor(ctx context.Context, p engine.Provider, id string
 		}
 		switch w.Kind {
 		case engine.KindContainer:
-			return consolelogin.ContainerKey(w.Name)
+			consoleKey = consolelogin.ContainerKey(w.Name)
 		case engine.KindMachine:
-			return consolelogin.MachineKey(w.Name)
+			consoleKey = consolelogin.MachineKey(w.Name)
 		}
+		return consoleKey, vmid.Key(w.Engine, w.Kind, w.Name)
 	}
-	return ""
+	return "", ""
 }
 
 // consoleLoginReq is the optional "console" object of create requests.

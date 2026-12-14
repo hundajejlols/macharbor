@@ -2,7 +2,7 @@
   import StateBadge from './StateBadge.svelte';
   import { live } from '../lib/live.svelte.js';
   import { link, router } from '../lib/router.svelte.js';
-  import { buildTree } from '../lib/tree.js';
+  import { buildTree, workloadLabel } from '../lib/tree.js';
 
   // onpick runs when a tree link is activated (App closes the drawer).
   let { onpick } = $props();
@@ -69,10 +69,10 @@
                         use:link
                         onclick={onpick}
                         aria-current={route.name === 'detail' && route.params.id === item.id ? 'page' : undefined}
-                        title={item.name}
+                        title={workloadLabel(item)}
                       >
                         <span class="ico {g.kind}" aria-hidden="true"></span>
-                        <span class="name">{item.name}</span>
+                        <span class="name">{#if item.vmid}<span class="vmid">{item.vmid}</span> ({item.name}){:else}{item.name}{/if}</span>
                         <StateBadge state={item.state} compact />
                       </a>
                     </li>
@@ -143,6 +143,14 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .vmid {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  a.row[aria-current='page'] .vmid,
+  .leaf.off:not([aria-current='page']) .vmid {
+    color: inherit;
   }
   .grp {
     display: block;

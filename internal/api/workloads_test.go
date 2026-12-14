@@ -11,6 +11,7 @@ import (
 
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
+	"github.com/hundajejlols/macharbor/internal/vmid"
 )
 
 type fake struct {
@@ -352,5 +353,49 @@ func TestActionContextBounded(t *testing.T) {
 		if !ok || time.Until(d) > 2*time.Minute || time.Until(d) < time.Minute {
 			t.Fatalf("%s: deadline %v ok=%v, want ~2m", op, time.Until(d), ok)
 		}
+	}
+}
+
+func TestWorkloadsJSONIncludesVMID(t *testing.T) {
+	f := &fake{avail: true, ws: []engine.Workload{
+		{ID: "orbstack/container/abc", Name: "web", Kind: engine.KindContainer, Engine: "orbstack"},
+	}}
+	reg := engine.NewRegistry(f)
+	reg.SetVMIDs(vmid.NewMemory())
+
+	rec := newTestServer(t, reg).do("GET", "/api/workloads", "")
+	if rec.Code != 200 {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"vmid":100`) {
+		t.Fatalf("body = %s, want \"vmid\":100", rec.Body.String())
+	}
+}
+
+func TestRemoveDeletesVMID(t *testing.T) {
+	f := &fake{avail: true, ws: []engine.Workload{
+		{ID: "orbstack/container/abc", Name: "web", Kind: engine.KindContainer, Engine: "orbstack"},
+	}}
+	vmids := vmid.NewMemory()
+	reg := engine.NewRegistry(f)
+	reg.SetVMIDs(vmids)
+
+	if _, _, err := reg.Snapshot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	key := vmid.Key("orbstack", engine.KindContainer, "web")
+	if id, ok := vmids.Lookup(key); !ok || id != 100 {
+		t.Fatalf("pre-delete Lookup(%q) = (%d, %v), want (100, true)", key, id, ok)
+	}
+
+	srv := newTestServerOpts(t, reg, func(o *Options) {
+		o.VMIDs = vmids
+	})
+	rec := srv.do("DELETE", "/api/workloads/orbstack/container/abc", "")
+	if rec.Code != 204 {
+		t.Fatalf("DELETE status = %d %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := vmids.Lookup(key); ok {
+		t.Fatalf("Lookup(%q) = true after DELETE, want false", key)
 	}
 }

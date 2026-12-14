@@ -15,6 +15,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/hoststats"
 	"github.com/hundajejlols/macharbor/internal/metrics"
+	"github.com/hundajejlols/macharbor/internal/vmid"
 	"github.com/hundajejlols/macharbor/web"
 )
 
@@ -67,11 +68,20 @@ type Options struct {
 	// (default 1 s).
 	ConsoleLoginFailDelay time.Duration
 	// HostShell builds the ConsoleSpec for GET /api/host/console;
-	// nil uses defaultHostShell.
+	// nil uses defaultHostShellWith(DataDir, HostBinDir).
 	HostShell func() (engine.ConsoleSpec, error)
 	// HostName overrides the hostname shown in the host shell login
 	// prompt; empty falls back to os.Hostname and then "host".
 	HostName string
+	// DataDir is the MacHarbor data directory passed to the host shell via
+	// MACHARBOR_DATA_DIR when non-empty.
+	DataDir string
+	// HostBinDir is appended to PATH in the host shell when non-empty so
+	// mhb resolves automatically.
+	HostBinDir string
+	// VMIDs maps workloads to persistent numeric IDs; nil disables VMID
+	// deletion on remove.
+	VMIDs *vmid.Store
 }
 
 const (
@@ -147,7 +157,9 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 		opts.ConsoleLogins = consolelogin.NewMemory()
 	}
 	if opts.HostShell == nil {
-		opts.HostShell = defaultHostShell
+		opts.HostShell = func() (engine.ConsoleSpec, error) {
+			return defaultHostShellWith(opts.DataDir, opts.HostBinDir)
+		}
 	}
 	s := &server{reg: reg, opts: opts, bcryptSem: make(chan struct{}, maxConcurrentLogins)}
 	mux := http.NewServeMux()

@@ -103,6 +103,99 @@ func TestDefaultHostShell(t *testing.T) {
 	}
 }
 
+func TestDefaultHostShellWithEnv(t *testing.T) {
+	dir := t.TempDir()
+	fakeShell := filepath.Join(dir, "zsh")
+	if err := os.WriteFile(fakeShell, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("SHELL", fakeShell)
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	dataDir := "/tmp/my data"
+	binDir := "/tmp/my data/bin"
+	spec, err := defaultHostShellWith(dataDir, binDir)
+	if err != nil {
+		t.Fatalf("defaultHostShellWith: %v", err)
+	}
+	if !slices.Contains(spec.Env, "MACHARBOR_DATA_DIR="+dataDir) {
+		t.Fatalf("Env = %v, want MACHARBOR_DATA_DIR=%s", spec.Env, dataDir)
+	}
+	var gotPath string
+	for _, kv := range spec.Env {
+		if strings.HasPrefix(kv, "PATH=") {
+			gotPath = strings.TrimPrefix(kv, "PATH=")
+		}
+	}
+	if gotPath == "" {
+		t.Fatalf("Env = %v, want PATH entry", spec.Env)
+	}
+	if !slices.Contains(filepath.SplitList(gotPath), binDir) {
+		t.Fatalf("PATH = %q, want %q in entries", gotPath, binDir)
+	}
+
+	// Calling again when binDir is already on PATH must not duplicate it.
+	t.Setenv("PATH", gotPath)
+	spec2, err := defaultHostShellWith(dataDir, binDir)
+	if err != nil {
+		t.Fatalf("defaultHostShellWith (existing PATH): %v", err)
+	}
+	var gotPath2 string
+	for _, kv := range spec2.Env {
+		if strings.HasPrefix(kv, "PATH=") {
+			gotPath2 = strings.TrimPrefix(kv, "PATH=")
+		}
+	}
+	var count int
+	for _, p := range filepath.SplitList(gotPath2) {
+		if p == binDir {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("PATH = %q, want %q exactly once (got %d)", gotPath2, binDir, count)
+	}
+}
+
+func TestHostShellZshLoginPreservesMHBOnPathWithSpaces(t *testing.T) {
+	if _, err := os.Stat("/bin/zsh"); err != nil {
+		t.Skip("no /bin/zsh")
+	}
+	dir := filepath.Join(t.TempDir(), "Mac Harbor")
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mhb := filepath.Join(binDir, "mhb")
+	if err := os.WriteFile(mhb, []byte("#!/bin/sh\necho \"mhb-ok:$MACHARBOR_DATA_DIR\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	probe := filepath.Join(binDir, "mhb-path-probe")
+	if err := os.WriteFile(probe, []byte("#!/bin/sh\necho \"mhb-ok:$MACHARBOR_DATA_DIR\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("SHELL", "/bin/zsh")
+
+	spec, err := defaultHostShellWith(dir, binDir)
+	if err != nil {
+		t.Fatalf("defaultHostShellWith: %v", err)
+	}
+	spec.Argv = []string{"/bin/zsh", "-l", "-c", "whence -a mhb && mhb-path-probe"}
+	sess, err := startConsole(spec)
+	if err != nil {
+		t.Fatalf("startConsole: %v", err)
+	}
+	defer sess.Close()
+
+	col := collect(sess)
+	out := col.waitFor(t, "mhb-ok:"+dir)
+	if !strings.Contains(out, mhb) {
+		t.Fatalf("output = %q, want resolved mhb path %q", out, mhb)
+	}
+}
+
 func TestHostPromptName(t *testing.T) {
 	if got := hostPromptName("Mac", func() (string, error) { return "ignored", nil }); got != "Mac" {
 		t.Fatalf("got %q, want Mac", got)

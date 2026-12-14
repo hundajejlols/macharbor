@@ -170,6 +170,32 @@ func TestUsageMentionsConsoleIdle(t *testing.T) {
 	}
 }
 
+func TestUsageMentionsLSAndEnterAndProgName(t *testing.T) {
+	var b strings.Builder
+	usage(&b)
+	for _, want := range []string{"usage: macharbor", "ls", "enter"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("usage(&b) = %q, missing %q", b.String(), want)
+		}
+	}
+
+	b.Reset()
+	usageFor(&b, "mhb")
+	for _, want := range []string{"usage: mhb", "ls", "enter"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("usageFor(&b, \"mhb\") = %q, missing %q", b.String(), want)
+		}
+	}
+
+	var errb bytes.Buffer
+	if code := runWithProg("mhb", nil, nil, &errb); code != 2 {
+		t.Fatalf("runWithProg(mhb, nil) = %d, want 2", code)
+	}
+	if !strings.Contains(errb.String(), "usage: mhb") {
+		t.Errorf("stderr = %q, want usage: mhb", errb.String())
+	}
+}
+
 func TestServeConsoleIdleFlagTooShort(t *testing.T) {
 	var b strings.Builder
 	code := serveCtx(context.Background(), []string{"--data-dir", t.TempDir(), "--listen", "127.0.0.1:0", "--console-idle", "10s"}, &b, nil)
@@ -231,6 +257,101 @@ func TestServeFailsOnCorruptConsoleLogins(t *testing.T) {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if !strings.Contains(b.String(), "console-logins.json") {
+		t.Errorf("stderr: %q", b.String())
+	}
+}
+
+func TestEnsureMHBShimCreatesAndUpdatesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	exe1 := filepath.Join(dir, "macharbor-v1")
+	exe2 := filepath.Join(dir, "macharbor-v2")
+	for _, p := range []string{exe1, exe2} {
+		if err := os.WriteFile(p, []byte("bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	binDir, err := ensureMHBShim(dir, exe1)
+	if err != nil {
+		t.Fatalf("ensureMHBShim(exe1): %v", err)
+	}
+	wantBinDir := filepath.Join(dir, "bin")
+	if binDir != wantBinDir {
+		t.Fatalf("binDir = %q, want %q", binDir, wantBinDir)
+	}
+	info, err := os.Stat(binDir)
+	if err != nil {
+		t.Fatalf("stat binDir: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("binDir perm = %o, want 0700", perm)
+	}
+	linkPath := filepath.Join(binDir, "mhb")
+	got, err := os.Readlink(linkPath)
+	if err != nil {
+		t.Fatalf("readlink: %v", err)
+	}
+	if got != exe1 {
+		t.Fatalf("symlink target = %q, want %q", got, exe1)
+	}
+
+	if _, err := ensureMHBShim(dir, exe2); err != nil {
+		t.Fatalf("ensureMHBShim(exe2): %v", err)
+	}
+	got, err = os.Readlink(linkPath)
+	if err != nil {
+		t.Fatalf("readlink after update: %v", err)
+	}
+	if got != exe2 {
+		t.Fatalf("updated symlink target = %q, want %q", got, exe2)
+	}
+}
+
+func TestEnsureMHBShimRejectsSelfTarget(t *testing.T) {
+	dir := t.TempDir()
+	realExe := filepath.Join(dir, "macharbor")
+	if err := os.WriteFile(realExe, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binDir, err := ensureMHBShim(dir, realExe)
+	if err != nil {
+		t.Fatalf("initial ensureMHBShim: %v", err)
+	}
+	linkPath := filepath.Join(binDir, "mhb")
+
+	for _, selfTarget := range []string{linkPath, filepath.Join(binDir, ".", "mhb")} {
+		if _, err := ensureMHBShim(dir, selfTarget); err == nil {
+			t.Fatalf("ensureMHBShim(%q) succeeded, want error", selfTarget)
+		}
+		got, err := os.Readlink(linkPath)
+		if err != nil {
+			t.Fatalf("readlink after rejected %q: %v", selfTarget, err)
+		}
+		if got != realExe {
+			t.Fatalf("existing symlink target = %q, want %q preserved", got, realExe)
+		}
+	}
+}
+
+func TestServeFailsOnCorruptVMIDs(t *testing.T) {
+	dir := t.TempDir()
+	st, err := auth.OpenStore(filepath.Join(dir, "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetCost(4)
+	if err := st.SetPassword("admin", "correct-horse-battery"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vmids.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	code := serveCtx(context.Background(), []string{"--data-dir", dir, "--listen", "127.0.0.1:0"}, &b, nil)
+	if code != 1 {
+		t.Errorf("code = %d, want 1", code)
+	}
+	if !strings.Contains(b.String(), "vmids.json") {
 		t.Errorf("stderr: %q", b.String())
 	}
 }

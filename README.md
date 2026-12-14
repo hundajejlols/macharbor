@@ -31,14 +31,14 @@ with live charts of the Mac itself, in one web panel in the spirit of Proxmox.
 
 | | |
 | --- | --- |
-| 📊 **Overview** | CPU, memory, disk and network of the Mac, and every container, Compose project and Linux machine in one tree, updated live. |
+| 📊 **Overview** | CPU, memory, disk and network of the Mac, and every container, Compose project and Linux machine in one tree with persistent Proxmox-style numeric IDs (`100`, `101`, …), updated live. |
 | ➕ **Create** | Containers (image, ports, environment, volumes, restart policy), Compose projects (paste a `compose.yaml`) and OrbStack Linux machines. |
 | 🔁 **Manage** | Start, stop, restart and delete, with logs for containers. |
 | 📈 **Charts** | CPU, memory and network history for the Mac and for each workload, over the last hour, day or week, kept across restarts. |
-| 🖥️ **Console** | A terminal in the browser for the Mac itself (**Node → Shell**) and any running container or machine, behind its own login. |
+| 🖥️ **Console** | A terminal in the browser for the Mac itself (**Node → Shell**) and any running container or machine, behind its own login, plus `mhb enter` from the shell. |
 | 🔒 **Secure by default** | HTTPS, one administrator account, login rate limiting, and access from your local network only (Tailscale if you allow it). |
 
-**Planned:** `macharbor enter <name>` from the command line, full virtual machines (Tart, then QEMU),
+**Planned:** full virtual machines (Tart, then QEMU),
 a "server mode" that tunes macOS for always-on use, and an installer.
 
 ## Quick start
@@ -197,6 +197,24 @@ in the browser. Every console asks for a login before the shell starts:
 
 To give an existing object its own login, or to change or remove one, use the
 **Console login** box on its Summary tab.
+
+### Entering from the shell (`mhb`)
+
+Every container and Linux machine gets a persistent numeric ID (`100`, `101`, …)
+shown in the panel. Use `mhb` to list them or attach to a running shell:
+
+```sh
+mhb ls                # list objects with their ID, type, state and name
+mhb enter 101         # attach by numeric ID
+mhb enter <name>      # or by name
+```
+
+Inside **Node → Shell**, `mhb` is automatically available on `PATH`. To use it
+from regular macOS Terminal or SSH sessions, create a symlink to `macharbor`:
+
+```sh
+ln -sf /path/to/macharbor /usr/local/bin/mhb
+```
 
 <details>
 <summary><b>Limits and logging</b></summary>

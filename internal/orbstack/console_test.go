@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
@@ -99,5 +100,65 @@ func TestConsoleCleanupCommand(t *testing.T) {
 	}
 	if len(f.Calls) != 0 {
 		t.Errorf("init pid ran %q", f.Calls)
+	}
+}
+
+func TestEnterSpecContainer(t *testing.T) {
+	p := New(execx.NewFake(), "/x/docker", "/x/orb", t.TempDir())
+	spec, err := p.EnterSpec("orbstack/container/abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/x/docker", "--context", "orbstack", "exec", "-it", "abc123", "sh", "-c",
+		`command -v bash >/dev/null 2>&1 && exec bash || exec sh`}
+	if !reflect.DeepEqual(spec.Argv, want) {
+		t.Errorf("Argv = %q, want %q", spec.Argv, want)
+	}
+	for _, a := range spec.Argv {
+		if strings.Contains(a, "\033]7777;") {
+			t.Errorf("Argv contains web PID marker: %q", a)
+		}
+	}
+	if spec.PIDMarker {
+		t.Error("PIDMarker = true, want false")
+	}
+	if spec.Cleanup != nil {
+		t.Error("Cleanup is not nil")
+	}
+	if wantEnv := []string{"DOCKER_CLI_HINTS=false"}; !reflect.DeepEqual(spec.Env, wantEnv) {
+		t.Errorf("Env = %q, want %q", spec.Env, wantEnv)
+	}
+}
+
+func TestEnterSpecMachine(t *testing.T) {
+	p := New(execx.NewFake(), "/x/docker", "/x/orb", t.TempDir())
+	spec, err := p.EnterSpec("orbstack/machine/ubuntu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/x/orb", "run", "-m", "ubuntu", "sh", "-c", `cd && exec "${SHELL:-/bin/sh}" -l`}
+	if !reflect.DeepEqual(spec.Argv, want) {
+		t.Errorf("Argv = %q, want %q", spec.Argv, want)
+	}
+	if spec.PIDMarker {
+		t.Error("PIDMarker = true, want false")
+	}
+	if spec.Cleanup != nil {
+		t.Error("Cleanup is not nil")
+	}
+	if spec.Env != nil {
+		t.Errorf("Env = %q, want nil", spec.Env)
+	}
+}
+
+func TestEnterSpecErrors(t *testing.T) {
+	p := New(execx.NewFake(), "/x/docker", "/x/orb", t.TempDir())
+	for _, id := range []string{"orbstack/container/-rm", "docker/container/web", "orbstack/machine/", "garbage", ""} {
+		if _, err := p.EnterSpec(id); !errors.Is(err, engine.ErrNotFound) {
+			t.Errorf("EnterSpec(%q) err = %v, want ErrNotFound", id, err)
+		}
+	}
+	if _, err := p.EnterSpec("orbstack/vm/x"); !errors.Is(err, engine.ErrUnsupported) {
+		t.Errorf("EnterSpec(%q) err = %v, want ErrUnsupported", "orbstack/vm/x", err)
 	}
 }

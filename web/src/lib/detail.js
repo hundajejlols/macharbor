@@ -1,6 +1,7 @@
 // Pure helpers for the workload page.
 
 import { KIND_LABEL } from './format.js';
+import { workloadLabel } from './tree.js';
 
 const SUMMARY = { value: 'summary', label: 'Summary' };
 export const CONSOLE = { value: 'console', label: 'Console' };
@@ -40,4 +41,10 @@ export function workloadSample(w) {
 export function kindTitle(kind) {
   const l = KIND_LABEL[kind];
   return l ? l[0].toUpperCase() + l.slice(1) : 'Object';
+}
+
+// workloadHeading formats the page heading ("Container 101 (nginx)" or 'Container “nginx”').
+export function workloadHeading(w) {
+  const kind = kindTitle(w?.kind);
+  return w?.vmid > 0 ? `${kind} ${workloadLabel(w)}` : `${kind} “${w?.name ?? ''}”`;
 }

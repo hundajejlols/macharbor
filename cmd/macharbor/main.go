@@ -28,26 +28,47 @@ import (
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/vmid"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v0.1.0".
 var version = "dev"
 
+func progName(arg0 string) string {
+	if filepath.Base(arg0) == "mhb" {
+		return "mhb"
+	}
+	return "macharbor"
+}
+
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: macharbor <command> [flags]")
+	usageFor(w, "macharbor")
+}
+
+func usageFor(w io.Writer, prog string) {
+	if prog == "" {
+		prog = "macharbor"
+	}
+	fmt.Fprintf(w, "usage: %s <command> [flags]\n", prog)
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  version   print version")
 	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle)")
 	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
+	fmt.Fprintln(w, "  ls        list containers and machines with IDs [--data-dir <dir>]")
+	fmt.Fprintln(w, "  enter     open a shell in a container or machine [--data-dir <dir>] <id|name>")
 }
 
 func main() {
-	os.Exit(runWith(os.Args[1:], os.Stdin, os.Stderr))
+	os.Exit(runWithProg(progName(os.Args[0]), os.Args[1:], os.Stdin, os.Stderr))
 }
 
 func runWith(args []string, in *os.File, errw io.Writer) int {
+	return runWithProg("macharbor", args, in, errw)
+}
+
+func runWithProg(prog string, args []string, in *os.File, errw io.Writer) int {
 	if len(args) < 1 {
-		usage(errw)
+		usageFor(errw, prog)
 		return 2
 	}
 	switch args[0] {
@@ -58,8 +79,12 @@ func runWith(args []string, in *os.File, errw io.Writer) int {
 		return adminCmd(args[1:], in, errw)
 	case "serve":
 		return serve(args[1:], errw)
+	case "ls":
+		return lsCmd(prog, args[1:], defaultCLIDeps(in, errw))
+	case "enter":
+		return enterCmd(prog, args[1:], defaultCLIDeps(in, errw))
 	default:
-		usage(errw)
+		usageFor(errw, prog)
 		return 2
 	}
 }
@@ -109,6 +134,11 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		fmt.Fprintln(errw, "Error: console logins:", err)
 		return 1
 	}
+	vmids, err := vmid.Open(filepath.Join(cfg.DataDir, "vmids.json"))
+	if err != nil {
+		fmt.Fprintln(errw, "Error: vmids:", err)
+		return 1
+	}
 
 	hostname, _ := os.Hostname()
 	mdns := netx.MDNSName(hostname, func() (string, error) {
@@ -125,6 +155,17 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	cfg.ResolveBins()
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	reg := engine.NewRegistry(prov)
+	reg.SetVMIDs(vmids)
+	var hostBinDir string
+	if exe, err := os.Executable(); err != nil {
+		slog.Warn("could not locate executable for mhb shim", "err", err)
+	} else if resolved, err := filepath.EvalSymlinks(exe); err != nil {
+		slog.Warn("could not resolve executable symlink for mhb shim", "err", err)
+	} else if dir, err := ensureMHBShim(cfg.DataDir, resolved); err != nil {
+		slog.Warn("could not create mhb shim", "err", err)
+	} else {
+		hostBinDir = dir
+	}
 	sampler := hoststats.NewSampler()
 	metricStore := metrics.NewStore()
 	collector := &metrics.Collector{
@@ -147,6 +188,9 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		ConsoleIdle:   *consoleIdle,
 		Consoles:      consoles,
 		ConsoleLogins: logins,
+		VMIDs:         vmids,
+		DataDir:       cfg.DataDir,
+		HostBinDir:    hostBinDir,
 	}), netx.LocalPrefixes(), *allowTailscale)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())

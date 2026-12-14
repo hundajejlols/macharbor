@@ -11,14 +11,25 @@ import (
 	"github.com/hundajejlols/macharbor/internal/execx"
 )
 
+// VMIDAssigner assigns persistent numeric VMIDs to workloads in place.
+type VMIDAssigner interface {
+	Assign([]Workload) error
+}
+
 // Registry routes workload operations to registered providers.
 type Registry struct {
 	providers []Provider
+	vmids     VMIDAssigner
 }
 
 // NewRegistry builds a registry from providers.
 func NewRegistry(ps ...Provider) *Registry {
 	return &Registry{providers: ps}
+}
+
+// SetVMIDs configures an assigner called at the end of Snapshot.
+func (r *Registry) SetVMIDs(a VMIDAssigner) {
+	r.vmids = a
 }
 
 // Statuses returns the status of every provider (never nil).
@@ -69,6 +80,11 @@ func (r *Registry) Snapshot(ctx context.Context) ([]EngineStatus, []Workload, er
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	if r.vmids != nil {
+		if err := r.vmids.Assign(out); err != nil {
+			slog.Error("assign vmids", "err", err)
+		}
+	}
 	return sts, out, nil
 }
 

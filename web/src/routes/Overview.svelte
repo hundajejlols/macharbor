@@ -11,7 +11,7 @@
   import { HOST_CONSOLE_PATH } from '../lib/console.js';
   import { NODE_TABS, barPercent, engineName, engineStatus, overviewEmptyState } from '../lib/overview.js';
   import { hasStats } from '../lib/detail.js';
-  import { matchesQuery } from '../lib/tree.js';
+  import { compareWorkloads, matchesQuery } from '../lib/tree.js';
   import { KIND_LABEL, formatBytes, formatNet, formatPair, formatPercent, formatUptime, parsePorts, percentOf } from '../lib/format.js';
 
   let { ondelete } = $props();
@@ -42,7 +42,7 @@
 
   const filtered = $derived.by(() => {
     const list = live.workloads.filter((w) => matchesQuery(w, query));
-    return [...list].sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
+    return [...list].sort(compareWorkloads);
   });
 
   // Groups: compose projects (sorted), then everything else.
@@ -220,6 +220,7 @@
               <caption class="sr-only">Containers and machines</caption>
               <thead>
                 <tr>
+                  <th scope="col" class="c-id">ID</th>
                   <th scope="col" class="c-name">Name</th>
                   <th scope="col">Type</th>
                   <th scope="col">Project</th>
@@ -233,7 +234,7 @@
                 <tbody>
                   {#if g.project || groups.length > 1}
                     <tr class="group">
-                      <th scope="rowgroup" colspan="7">
+                      <th scope="rowgroup" colspan="8">
                         {#if g.project}<Icon name="layers" size={13} /> <span>{g.project}</span> <span class="gmeta">Compose · {g.items.length}</span>{:else}<span>Other</span> <span class="gmeta">{g.items.length}</span>{/if}
                       </th>
                     </tr>
@@ -241,6 +242,7 @@
                   {#each g.items as w (w.id)}
                     {@const stats = hasStats(w)}
                     <tr class="row">
+                      <td class="c-id mono num">{w.vmid || '—'}</td>
                       <td class="c-name">
                         <a class="name" href={detailHref(w.id)} use:link title={w.name}>{w.name}</a>
                         <span class="meta">
@@ -532,6 +534,11 @@
     font-weight: 400;
     color: var(--text-3);
     margin-left: 0.25rem;
+  }
+  .c-id {
+    width: 1%;
+    white-space: nowrap;
+    color: var(--text-2);
   }
   .c-name {
     width: 30%;

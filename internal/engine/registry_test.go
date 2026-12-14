@@ -142,3 +142,53 @@ func TestRegistryListErrorReasonTruncated(t *testing.T) {
 		}
 	}
 }
+
+type stubVMIDAssigner struct {
+	err error
+}
+
+func (s *stubVMIDAssigner) Assign(ws []Workload) error {
+	if s.err != nil {
+		return s.err
+	}
+	for i := range ws {
+		ws[i].VMID = 100 + i
+	}
+	return nil
+}
+
+func TestSnapshotAssignsVMIDs(t *testing.T) {
+	a := &fakeProv{name: "orbstack", avail: true, ws: []Workload{
+		{ID: "orbstack/container/2", Name: "zebra", Kind: KindContainer, Engine: "orbstack"},
+		{ID: "orbstack/container/1", Name: "alpha", Kind: KindContainer, Engine: "orbstack"},
+	}}
+	reg := NewRegistry(a)
+	reg.SetVMIDs(&stubVMIDAssigner{})
+
+	_, ws, err := reg.Snapshot(context.Background())
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if len(ws) != 2 || ws[0].Name != "alpha" || ws[0].VMID != 100 || ws[1].Name != "zebra" || ws[1].VMID != 101 {
+		t.Fatalf("ws = %+v", ws)
+	}
+}
+
+func TestSnapshotDegradesWhenVMIDAssignFails(t *testing.T) {
+	a := &fakeProv{name: "orbstack", avail: true, ws: []Workload{
+		{ID: "orbstack/container/1", Name: "alpha", Kind: KindContainer, Engine: "orbstack"},
+	}}
+	reg := NewRegistry(a)
+	reg.SetVMIDs(&stubVMIDAssigner{err: errors.New("disk full")})
+
+	sts, ws, err := reg.Snapshot(context.Background())
+	if err != nil {
+		t.Fatalf("Snapshot error = %v, want nil", err)
+	}
+	if len(sts) != 1 || !sts[0].Available {
+		t.Fatalf("sts = %+v", sts)
+	}
+	if len(ws) != 1 || ws[0].Name != "alpha" || ws[0].VMID != 0 {
+		t.Fatalf("ws = %+v", ws)
+	}
+}

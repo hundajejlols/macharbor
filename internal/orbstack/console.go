@@ -5,13 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/hundajejlols/macharbor/internal/consolelogin"
 	"github.com/hundajejlols/macharbor/internal/engine"
 )
 
+// enterContainerShell starts bash if available or falls back to sh.
+const enterContainerShell = `command -v bash >/dev/null 2>&1 && exec bash || exec sh`
+
 // containerShell prints the guest PID marker, then starts bash or sh.
-const containerShell = `printf '\033]7777;%s\007' $$; command -v bash >/dev/null 2>&1 && exec bash || exec sh`
+const containerShell = `printf '\033]7777;%s\007' $$; ` + enterContainerShell
 
 // machineShell starts the default user's login shell in the Linux home dir.
 // `orb run` without a command would start in the translated Mac cwd.
@@ -38,6 +42,30 @@ func (p *Provider) Console(id string) (engine.ConsoleSpec, error) {
 			Cleanup: func(ctx context.Context, pid string) error {
 				return p.cleanupContainer(ctx, native, pid)
 			},
+		}, nil
+	}
+	return engine.ConsoleSpec{}, engine.ErrUnsupported
+}
+
+// EnterSpec returns an interactive console spec for direct terminal entry,
+// omitting the web console's OSC PID marker and guest process cleanup.
+func (p *Provider) EnterSpec(id string) (engine.ConsoleSpec, error) {
+	k, native, err := route(id)
+	if err != nil {
+		if parts := strings.SplitN(id, "/", 3); len(parts) == 3 && parts[0] == EngineName && engine.Kind(parts[1]) == engine.KindVM && parts[2] != "" {
+			return engine.ConsoleSpec{}, engine.ErrUnsupported
+		}
+		return engine.ConsoleSpec{}, err
+	}
+	switch k {
+	case engine.KindContainer:
+		return engine.ConsoleSpec{
+			Argv: append([]string{p.c.bin()}, dockerArgs("exec", "-it", native, "sh", "-c", enterContainerShell)...),
+			Env:  []string{"DOCKER_CLI_HINTS=false"},
+		}, nil
+	case engine.KindMachine:
+		return engine.ConsoleSpec{
+			Argv: []string{p.m.bin(), "run", "-m", native, "sh", "-c", machineShell},
 		}, nil
 	}
 	return engine.ConsoleSpec{}, engine.ErrUnsupported

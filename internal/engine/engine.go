@@ -27,6 +27,7 @@ const (
 // Workload is a container, machine or VM. ID is "<engine>/<kind>/<nativeID>".
 type Workload struct {
 	ID             string   `json:"id"`
+	VMID           int      `json:"vmid,omitempty"`
 	Name           string   `json:"name"`
 	Kind           Kind     `json:"kind"`
 	Engine         string   `json:"engine"`

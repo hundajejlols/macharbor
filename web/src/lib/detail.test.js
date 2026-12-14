@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detailTabs, hasStats, kindTitle, pickTab, workloadSample } from './detail.js';
+import { detailTabs, hasStats, kindTitle, pickTab, workloadHeading, workloadSample } from './detail.js';
 
 describe('detailTabs', () => {
   it('offers Summary, Console and Logs for containers', () => {
@@ -73,5 +73,17 @@ describe('kindTitle', () => {
   it('falls back to Object', () => {
     expect(kindTitle('other')).toBe('Object');
     expect(kindTitle(undefined)).toBe('Object');
+  });
+});
+
+describe('workloadHeading', () => {
+  it('formats kind, vmid and name when vmid > 0', () => {
+    expect(workloadHeading({ kind: 'container', vmid: 101, name: 'nginx' })).toBe('Container 101 (nginx)');
+    expect(workloadHeading({ kind: 'machine', vmid: 102, name: 'ubuntu' })).toBe('Linux machine 102 (ubuntu)');
+  });
+
+  it('falls back to quoted name when vmid is 0 or omitted', () => {
+    expect(workloadHeading({ kind: 'container', vmid: 0, name: 'nginx' })).toBe('Container “nginx”');
+    expect(workloadHeading({ kind: 'container', name: 'nginx' })).toBe('Container “nginx”');
   });
 });

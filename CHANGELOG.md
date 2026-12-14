@@ -4,6 +4,19 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
+## [0.1.3] - 2026-12-14
+
+- **Node → Shell:** an interactive shell on the Mac host itself, reached from the
+  node page after signing in with the panel account.
+- **Proxmox-style object IDs:** every container and Linux machine gets a
+  persistent numeric ID starting at `100` (stored in `vmids.json`), shown in
+  the resource tree (`100 (name)`), the overview table (`ID` column), the detail
+  page, and search.
+- **`mhb ls` and `mhb enter <id|name>`:** list numbered objects and jump straight
+  into a running container or Linux machine from the terminal. Available
+  automatically inside **Node → Shell**, and in regular Terminal or SSH sessions
+  via a symlink (`mhb -> macharbor`) or directly as `macharbor enter`.
+
 ## [0.1.2] - 2026-12-14
 
 - The panel shows the MacHarbor version next to its name, in the top left corner.
