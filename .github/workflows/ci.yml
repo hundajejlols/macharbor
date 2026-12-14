@@ -9,7 +9,42 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether the tests need to run. A pull request that changes only
+  # documentation (Markdown files and LICENSE) skips them. Pushes to main
+  # always run them. When in doubt, the answer is "run the tests".
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          # The merge commit and its first parent, the tip of the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: List the changed files
+        id: files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            printf '%s\n' "$files"
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '(\.md$|^LICENSE$)'; then
+              code=false
+              echo "::notice::Only documentation changed; the tests are skipped."
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # The required check. A job skipped by its condition reports success, so a
+  # documentation-only pull request can still be merged. If the "changes" job
+  # fails, its output is empty and the tests run.
   test:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
