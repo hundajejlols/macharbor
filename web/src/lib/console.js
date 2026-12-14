@@ -12,6 +12,9 @@ export function consolePath(id) {
   return workloadPath(id, 'console');
 }
 
+// HOST_CONSOLE_PATH is the WebSocket endpoint for the macOS host shell.
+export const HOST_CONSOLE_PATH = '/api/host/console';
+
 // resizeMessage is the control frame telling the server the terminal size.
 export function resizeMessage(cols, rows) {
   return JSON.stringify({ type: 'resize', cols, rows });

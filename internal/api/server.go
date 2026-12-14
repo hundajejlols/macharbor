@@ -66,6 +66,12 @@ type Options struct {
 	// ConsoleLoginFailDelay is the pause before "Login incorrect"
 	// (default 1 s).
 	ConsoleLoginFailDelay time.Duration
+	// HostShell builds the ConsoleSpec for GET /api/host/console;
+	// nil uses defaultHostShell.
+	HostShell func() (engine.ConsoleSpec, error)
+	// HostName overrides the hostname shown in the host shell login
+	// prompt; empty falls back to os.Hostname and then "host".
+	HostName string
 }
 
 const (
@@ -139,6 +145,9 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	}
 	if opts.ConsoleLogins == nil {
 		opts.ConsoleLogins = consolelogin.NewMemory()
+	}
+	if opts.HostShell == nil {
+		opts.HostShell = defaultHostShell
 	}
 	s := &server{reg: reg, opts: opts, bcryptSem: make(chan struct{}, maxConcurrentLogins)}
 	mux := http.NewServeMux()

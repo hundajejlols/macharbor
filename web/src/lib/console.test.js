@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canConsole, chunkBytes, closeText, consoleLoginLabel, consolePath, resizeMessage, shouldAutoReconnect, wsURL } from './console.js';
+import { HOST_CONSOLE_PATH, canConsole, chunkBytes, closeText, consoleLoginLabel, consolePath, resizeMessage, shouldAutoReconnect, wsURL } from './console.js';
 
 describe('wsURL', () => {
   it('uses wss for https and ws for http', () => {
@@ -14,6 +14,12 @@ describe('consolePath', () => {
   });
   it('encodes unsafe characters within a segment', () => {
     expect(consolePath('orbstack/container/a b')).toBe('/api/workloads/orbstack/container/a%20b/console');
+  });
+});
+
+describe('HOST_CONSOLE_PATH', () => {
+  it('points to the host console endpoint', () => {
+    expect(HOST_CONSOLE_PATH).toBe('/api/host/console');
   });
 });
 

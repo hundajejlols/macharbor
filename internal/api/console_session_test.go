@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/hundajejlols/macharbor/internal/engine"
 )
 
 // outputCollector drains a session in the background so tests can wait for
@@ -358,4 +360,27 @@ func TestSpecEnvReachesProcess(t *testing.T) {
 	out := collect(s)
 	writeLine(t, s, "env MACHARBOR_TEST_ENV")
 	out.waitFor(t, "ENV from-spec")
+}
+
+func TestStartConsoleDir(t *testing.T) {
+	dir := t.TempDir()
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatalf("EvalSymlinks: %v", err)
+	}
+	spec := engine.ConsoleSpec{
+		Argv: []string{"/bin/sh", "-c", "pwd"},
+		Dir:  dir,
+	}
+	s, err := startConsole(spec)
+	if err != nil {
+		t.Fatalf("startConsole: %v", err)
+	}
+	t.Cleanup(s.Close)
+	out := collect(s)
+	out.waitFor(t, resolved)
+	code, _ := s.Wait()
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
 }

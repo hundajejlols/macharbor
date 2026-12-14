@@ -32,9 +32,10 @@ const (
 	loginMaxFailures = 3
 	hasUserTimeout   = 10 * time.Second
 
-	noConsoleLoginLine = "\x1b[2mNo console login is set for this object. Use the panel account.\x1b[0m\r\n"
-	loginIncorrect     = "Login incorrect\r\n\r\n"
-	loginTooMany       = "Too many attempts, try again in a few minutes\r\n"
+	noConsoleLoginLine   = "\x1b[2mNo console login is set for this object. Use the panel account.\x1b[0m\r\n"
+	hostConsoleLoginLine = "\x1b[2mUse the panel account.\x1b[0m\r\n"
+	loginIncorrect       = "Login incorrect\r\n\r\n"
+	loginTooMany         = "Too many attempts, try again in a few minutes\r\n"
 )
 
 // wsFrame is one WebSocket message.
@@ -243,6 +244,13 @@ func (w *promptWatch) result() (websocket.StatusCode, string, bool) {
 	return w.code, w.reason, w.reason != ""
 }
 
+// promptTarget names the console shown in the login prompt and audit log.
+type promptTarget struct {
+	name     string
+	auditID  string
+	hintLine string
+}
+
 // promptLogin runs the MacHarbor login prompt on the WebSocket: up to three
 // attempts within ConsoleLoginTimeout. Ctrl-C at either field discards the
 // attempt and restarts at the login prompt without counting a failure (it
@@ -252,17 +260,17 @@ func (w *promptWatch) result() (websocket.StatusCode, string, bool) {
 // disconnect; every blocking step is interrupted by those (see promptWatch).
 // On failure the caller closes the connection with res.code/res.reason.
 func (s *server) promptLogin(r *http.Request, conn *websocket.Conn, connCtx context.Context, in *wsReader,
-	wl engine.Workload, token string, plan loginPlan) loginResult {
+	target promptTarget, token string, plan loginPlan) loginResult {
 	var res loginResult
 	ip := clientIP(r)
-	prompt := wl.Name + " login: "
+	prompt := target.name + " login: "
 
 	watch := s.watchPrompt(r, connCtx, token)
 	defer watch.stop()
 
 	var out []byte
-	if plan.method == loginPanel {
-		out = append(out, noConsoleLoginLine...)
+	if target.hintLine != "" {
+		out = append(out, target.hintLine...)
 	}
 	out = append(out, prompt...)
 	ed := consolelogin.NewLineEditor(true, loginFieldMax)
@@ -349,7 +357,7 @@ func (s *server) promptLogin(r *http.Request, conn *websocket.Conn, connCtx cont
 				case attemptCancelled:
 					return stopped()
 				}
-				slog.Warn("console login failed", "user", user, "workload", wl.ID, "remote", ip)
+				slog.Warn("console login failed", "user", user, "workload", target.auditID, "remote", ip)
 				data = nil // nothing typed ahead flows into the next attempt
 				failures++
 				select {

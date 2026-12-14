@@ -35,10 +35,10 @@ with live charts of the Mac itself, in one web panel in the spirit of Proxmox.
 | ➕ **Create** | Containers (image, ports, environment, volumes, restart policy), Compose projects (paste a `compose.yaml`) and OrbStack Linux machines. |
 | 🔁 **Manage** | Start, stop, restart and delete, with logs for containers. |
 | 📈 **Charts** | CPU, memory and network history for the Mac and for each workload, over the last hour, day or week, kept across restarts. |
-| 🖥️ **Console** | A terminal in the browser for any running container or machine, behind its own login. |
+| 🖥️ **Console** | A terminal in the browser for the Mac itself (**Node → Shell**) and any running container or machine, behind its own login. |
 | 🔒 **Secure by default** | HTTPS, one administrator account, login rate limiting, and access from your local network only (Tailscale if you allow it). |
 
-**Planned:** a shell on the Mac itself, full virtual machines (Tart, then QEMU),
+**Planned:** `macharbor enter <name>` from the command line, full virtual machines (Tart, then QEMU),
 a "server mode" that tunes macOS for always-on use, and an installer.
 
 ## Quick start
@@ -184,11 +184,13 @@ session.
 
 ## Console
 
-The Console tab opens a shell inside a running container or Linux machine,
-right in the browser. Every console asks for a login before the shell starts:
+The **Shell** tab on the Node page opens a login shell on the Mac itself, and the
+**Console** tab opens a shell inside a running container or Linux machine, right
+in the browser. Every console asks for a login before the shell starts:
 
-| Object | Login |
+| Target | Login |
 | --- | --- |
+| The Mac itself (**Node → Shell**) | The panel account. |
 | Machine created in the panel | The machine's own Linux login, with the user and password from the create form. MacHarbor sets that password inside the machine and does not keep it. |
 | Container or Compose project created in the panel | A login prompt drawn by MacHarbor, with the user and password from the create form. Only a bcrypt hash is kept. The shell runs as the image's default user. |
 | Anything created outside MacHarbor | The panel account. |

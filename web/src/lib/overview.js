@@ -1,3 +1,9 @@
+// NODE_TABS lists the sub-menu entries on the Node page.
+export const NODE_TABS = [
+  { value: 'summary', label: 'Summary' },
+  { value: 'shell', label: 'Shell' },
+];
+
 // overviewEmptyState picks what the overview shows instead of the list:
 // null when there are workloads, 'engine-down' when every reported engine is
 // unavailable (the list is unknown, not empty), otherwise 'empty'.

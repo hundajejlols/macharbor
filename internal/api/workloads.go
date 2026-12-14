@@ -29,6 +29,7 @@ func WorkloadsPayload(ctx context.Context, reg *engine.Registry) (Payload, error
 func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/engines", s.handleEngines)
 	mux.HandleFunc("GET /api/host", s.handleHost)
+	mux.HandleFunc("GET /api/host/console", s.handleHostConsole)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/metrics", s.handleMetrics)
 	mux.HandleFunc("GET /api/workloads", s.handleList)

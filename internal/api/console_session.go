@@ -219,6 +219,9 @@ func startConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
 		return nil, errors.New("empty console command")
 	}
 	cmd := exec.Command(spec.Argv[0], spec.Argv[1:]...)
+	if spec.Dir != "" {
+		cmd.Dir = spec.Dir
+	}
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	cmd.Env = append(cmd.Env, spec.Env...)
 	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Cols: 80, Rows: 24},

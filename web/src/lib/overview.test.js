@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, engineName, engineStatus, overviewEmptyState } from './overview.js';
+import { NODE_TABS, barPercent, engineName, engineStatus, overviewEmptyState } from './overview.js';
 
 describe('overviewEmptyState', () => {
   const up = { engine: 'orbstack', available: true };
@@ -50,5 +50,14 @@ describe('engineStatus', () => {
   it('gives the reason for an unavailable engine', () => {
     expect(engineStatus({ engine: 'orbstack', available: false, reason: 'OrbStack is not running' })).toBe('unavailable — OrbStack is not running');
     expect(engineStatus({ engine: 'orbstack', available: false })).toBe('unavailable');
+  });
+});
+
+describe('NODE_TABS', () => {
+  it('lists Summary then Shell', () => {
+    expect(NODE_TABS).toEqual([
+      { value: 'summary', label: 'Summary' },
+      { value: 'shell', label: 'Shell' },
+    ]);
   });
 });

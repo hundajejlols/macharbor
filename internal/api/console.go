@@ -35,6 +35,13 @@ const (
 	maxCloseReason  = 123 // bytes allowed in a close frame's reason
 )
 
+// consoleTarget names the console shown in the login prompt and audit log.
+type consoleTarget struct {
+	promptName string
+	auditID    string
+	hintLine   string
+}
+
 // handleConsole serves GET /api/workloads/<id>/console: a WebSocket relaying
 // an engine console command running in a PTY.
 func (s *server) handleConsole(w http.ResponseWriter, r *http.Request, id string) {
@@ -56,6 +63,35 @@ func (s *server) handleConsole(w http.ResponseWriter, r *http.Request, id string
 	if !ok {
 		return
 	}
+	s.serveConsole(w, r,
+		func(ctx context.Context) (consoleTarget, loginPlan) {
+			plan := s.planLogin(ctx, p, wl, &spec)
+			var hint string
+			if plan.method == loginPanel {
+				hint = noConsoleLoginLine
+			}
+			return consoleTarget{promptName: wl.Name, auditID: id, hintLine: hint}, plan
+		},
+		func() (engine.ConsoleSpec, error) { return spec, nil },
+		func(ctx context.Context, exitCode int) (websocket.StatusCode, string) {
+			running, found, err := workloadRunning(ctx, p, id)
+			// If the state cannot be read, report a plain exit.
+			return closeForExit(exitCode, err != nil || (found && running))
+		},
+	)
+}
+
+// serveConsole runs the shared console WebSocket lifecycle: origin and upgrade
+// checks, concurrency slot acquisition, optional login prompt, PTY start,
+// bidirectional relay, and audit logging. prepare runs after slot acquisition
+// so expensive checks (such as machine user lookups) stay bounded by ConsoleMax.
+func (s *server) serveConsole(
+	w http.ResponseWriter,
+	r *http.Request,
+	prepare func(ctx context.Context) (consoleTarget, loginPlan),
+	resolveSpec func() (engine.ConsoleSpec, error),
+	onExit func(ctx context.Context, exitCode int) (websocket.StatusCode, string),
+) {
 	if !sameOrigin(r) {
 		writeErrMsg(w, http.StatusForbidden, "Invalid origin")
 		return
@@ -87,10 +123,15 @@ func (s *server) handleConsole(w http.ResponseWriter, r *http.Request, id string
 	defer in.stopReading()
 	auth := current(r)
 
-	plan := s.planLogin(r.Context(), p, wl, &spec)
+	target, plan := prepare(r.Context())
 	var login loginResult
 	if plan.method != loginLinux {
-		login = s.promptLogin(r, conn, connCtx, in, wl, auth.token, plan)
+		pt := promptTarget{
+			name:     target.promptName,
+			auditID:  target.auditID,
+			hintLine: target.hintLine,
+		}
+		login = s.promptLogin(r, conn, connCtx, in, pt, auth.token, plan)
 		if !login.ok {
 			// The close handshake can take seconds with a client that
 			// does not read; the slot is free as soon as the prompt ends.
@@ -109,21 +150,25 @@ func (s *server) handleConsole(w http.ResponseWriter, r *http.Request, id string
 		}
 	}
 
-	sess, err := startConsole(spec)
+	spec, err := resolveSpec()
+	var sess *consoleSession
+	if err == nil {
+		sess, err = startConsole(spec)
+	}
 	if err != nil {
 		s.opts.Consoles.release()
-		slog.Warn("console start failed", "workload", id, "err", err)
+		slog.Warn("console start failed", "workload", target.auditID, "err", err)
 		conn.Close(closeStartFail, startFailedReason(err))
 		return
 	}
 	if login.resize != nil {
 		_ = sess.Resize(login.resize[0], login.resize[1])
 	}
-	audit := []any{"user", auth.session.Username, "workload", id, "remote", clientIP(r)}
+	audit := []any{"user", auth.session.Username, "workload", target.auditID, "remote", clientIP(r)}
 	slog.Info("console opened", append(audit, "login", plan.method)...)
 	start := time.Now()
 
-	reason := s.relayConsole(r, p, id, auth.token, conn, connCtx, in, login.typeahead, sess)
+	reason := s.relayConsole(r, auth.token, conn, connCtx, in, login.typeahead, sess, onExit)
 
 	slog.Info("console closed", append(audit, "duration", time.Since(start).Round(time.Millisecond), "reason", reason)...)
 }
@@ -175,9 +220,11 @@ type consoleEvent struct {
 // closes the WebSocket with the matching status, closes the session (which
 // waits for guest cleanup) and releases the console slot. It returns the
 // reason for the audit log. Input comes from in; typeahead (input that
-// followed the login) is written to the shell first.
-func (s *server) relayConsole(r *http.Request, p engine.Provider, id, token string, conn *websocket.Conn,
-	connCtx context.Context, in *wsReader, typeahead []byte, sess *consoleSession) string {
+// followed the login) is written to the shell first. On process exit, onExit
+// chooses the close code and reason.
+func (s *server) relayConsole(r *http.Request, token string, conn *websocket.Conn,
+	connCtx context.Context, in *wsReader, typeahead []byte, sess *consoleSession,
+	onExit func(ctx context.Context, exitCode int) (websocket.StatusCode, string)) string {
 	events := make(chan consoleEvent, 3)
 	activity := make(chan struct{}, 1)
 	touch := func() {
@@ -264,10 +311,8 @@ loop:
 				break loop
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), stateCheckTimeout)
-			running, found, err := workloadRunning(ctx, p, id)
+			code, reason = onExit(ctx, ev.exitCode)
 			cancel()
-			// If the state cannot be read, report a plain exit.
-			code, reason = closeForExit(ev.exitCode, err != nil || (found && running))
 			break loop
 		case <-idle.C:
 			code, reason = closeIdle, "Idle timeout"

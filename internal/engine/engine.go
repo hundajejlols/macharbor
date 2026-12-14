@@ -119,6 +119,7 @@ const PIDMarkerSuffix = "\a"
 // ConsoleSpec describes the command that gives an interactive console.
 type ConsoleSpec struct {
 	Argv      []string // Argv[0] is the binary; run with TERM=xterm-256color
+	Dir       string   // optional working directory for the console process
 	PIDMarker bool     // output starts with PIDMarkerPrefix+pid+PIDMarkerSuffix
 	// Env holds extra environment variables for the console process, appended
 	// to the server's environment after TERM.
