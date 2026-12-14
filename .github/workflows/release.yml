@@ -15,7 +15,9 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  # Tests and builds the release files. It installs npm packages, so it never
+  # sees the signing key; it hands dist/ to the publish job as an artifact.
+  build:
     # Releases are published from the public repository only.
     if: github.repository == 'hundajejlols/macharbor'
     runs-on: macos-latest
@@ -52,6 +54,45 @@ jobs:
           install -m 755 deploy/launchd/install.sh dist/macharbor-launchd-install.sh
           install -m 755 deploy/launchd/uninstall.sh dist/macharbor-launchd-uninstall.sh
           (cd dist && shasum -a 256 macharbor-* > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs and publishes on a fresh runner that installs no npm packages, so a
+  # compromised build dependency cannot reach the signing key.
+  publish:
+    needs: build
+    if: github.repository == 'hundajejlols/macharbor'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      # Checks that the files match SHA256SUMS, signs SHA256SUMS with the
+      # project key, then checks the signature against the public key built
+      # into MacHarbor. A missing or wrong secret fails the job here, so
+      # nothing is published unsigned. Nothing below changes dist/.
+      - name: Sign
+        env:
+          MACHARBOR_SIGNING_KEY: ${{ secrets.MACHARBOR_SIGNING_KEY }}
+        run: |
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          go run ./tools/release-sign sign dist/SHA256SUMS > dist/SHA256SUMS.sig
+          go run ./tools/release-sign verify dist/SHA256SUMS dist/SHA256SUMS.sig
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

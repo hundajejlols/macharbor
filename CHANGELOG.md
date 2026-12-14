@@ -4,6 +4,11 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
+## [Unreleased]
+
+- Releases are signed: each release includes `SHA256SUMS.sig`, an Ed25519
+  signature of `SHA256SUMS` made with the project key.
+
 ## [0.1.3] - 2026-12-14
 
 - **Node → Shell:** an interactive shell on the Mac host itself, reached from the

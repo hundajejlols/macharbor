@@ -20,3 +20,15 @@ MacHarbor is meant for a home network. Its trust model:
   behind a reverse proxy or tunnel that is reachable from the internet, because
   every request would then look local. Use a VPN such as Tailscale for remote
   access.
+
+## Signed releases
+
+Releases after 0.1.3 include `SHA256SUMS.sig`, an Ed25519 signature of
+`SHA256SUMS` made with the project's release key. The public half of that key
+is built into MacHarbor, so MacHarbor can check that a release really comes
+from the project: first the signature, then the checksum of the file. A release
+whose signature does not match must never be installed.
+
+If the release key is ever lost or leaked, a new key ships in a release that
+must be installed by hand once (as in the README's quick start); its release
+notes will say so.
