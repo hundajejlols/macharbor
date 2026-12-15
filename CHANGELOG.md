@@ -10,6 +10,8 @@ things.
   signature of `SHA256SUMS` made with the project key.
 - The panel shows when a newer release is available, with its release notes.
   MacHarbor asks GitHub once a day; `--no-update-check` turns this off.
+- Consoles that end because the server stops always get their `console closed`
+  record in the log.
 
 ## [0.1.3] - 2026-12-14
 

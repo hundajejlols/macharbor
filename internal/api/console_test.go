@@ -534,6 +534,32 @@ func TestConsoleAudit(t *testing.T) {
 	}
 }
 
+// Shutdown waits for the consoles and then exits, so the audit record must be
+// written before the console stops counting as open, even when the client never
+// answers the close frame.
+func TestConsoleAuditBeforeRelease(t *testing.T) {
+	h := &recordHandler{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(h))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	e := newConsoleEnv(t, false, nil)
+	c := e.dial()
+	send(t, c, websocket.MessageBinary, "hi\n")
+	readUntil(t, c, "ECHO hi")
+	e.cancel() // the client reads nothing more
+	if !e.consoles.Wait(8 * time.Second) {
+		t.Fatal("console still counted")
+	}
+	closed := h.find("console closed")
+	if closed == nil {
+		t.Fatal("no console closed record when the console was released")
+	}
+	if closed["reason"] != "Server shutting down" {
+		t.Fatalf("closed: %v", closed)
+	}
+}
+
 func TestCloseForExit(t *testing.T) {
 	for _, tc := range []struct {
 		code    int

@@ -168,9 +168,11 @@ func (s *server) serveConsole(
 	slog.Info("console opened", append(audit, "login", plan.method)...)
 	start := time.Now()
 
-	reason := s.relayConsole(r, auth.token, conn, connCtx, in, login.typeahead, sess, onExit)
+	onClosed := func(reason string) {
+		slog.Info("console closed", append(audit, "duration", time.Since(start).Round(time.Millisecond), "reason", reason)...)
+	}
 
-	slog.Info("console closed", append(audit, "duration", time.Since(start).Round(time.Millisecond), "reason", reason)...)
+	s.relayConsole(r, auth.token, conn, connCtx, in, login.typeahead, sess, onExit, onClosed)
 }
 
 // checkRunning answers 404/409 unless the workload is listed and running;
@@ -218,13 +220,14 @@ type consoleEvent struct {
 
 // relayConsole copies bytes both ways until the first end condition, then
 // closes the WebSocket with the matching status, closes the session (which
-// waits for guest cleanup) and releases the console slot. It returns the
-// reason for the audit log. Input comes from in; typeahead (input that
+// waits for guest cleanup), calls onClosed with the reason for the audit log
+// and releases the console slot. Input comes from in; typeahead (input that
 // followed the login) is written to the shell first. On process exit, onExit
 // chooses the close code and reason.
 func (s *server) relayConsole(r *http.Request, token string, conn *websocket.Conn,
 	connCtx context.Context, in *wsReader, typeahead []byte, sess *consoleSession,
-	onExit func(ctx context.Context, exitCode int) (websocket.StatusCode, string)) string {
+	onExit func(ctx context.Context, exitCode int) (websocket.StatusCode, string),
+	onClosed func(reason string)) {
 	events := make(chan consoleEvent, 3)
 	activity := make(chan struct{}, 1)
 	touch := func() {
@@ -338,9 +341,9 @@ loop:
 		}
 	}()
 	sess.Close()
-	s.opts.Consoles.release() // after Close, so shutdown waits for cleanup
+	onClosed(reason)
+	s.opts.Consoles.release() // last, so shutdown waits for cleanup and the record
 	<-connClosed
-	return reason
 }
 
 // closeForExit picks the close status once the shell has exited.
