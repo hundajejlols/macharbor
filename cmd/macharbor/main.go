@@ -28,6 +28,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/update"
 	"github.com/hundajejlols/macharbor/internal/vmid"
 )
 
@@ -52,7 +53,7 @@ func usageFor(w io.Writer, prog string) {
 	fmt.Fprintf(w, "usage: %s <command> [flags]\n", prog)
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  version   print version")
-	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle)")
+	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle, --no-update-check)")
 	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
 	fmt.Fprintln(w, "  ls        list containers and machines with IDs [--data-dir <dir>]")
 	fmt.Fprintln(w, "  enter     open a shell in a container or machine [--data-dir <dir>] <id|name>")
@@ -105,6 +106,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	fs.StringVar(&cfg.Listen, "listen", cfg.Listen, "address to listen on")
 	allowTailscale := fs.Bool("allow-tailscale", false, "allow panel access from Tailscale (default: LAN only)")
 	consoleIdle := fs.Duration("console-idle", 15*time.Minute, "close an idle console after this long")
+	noUpdateCheck := fs.Bool("no-update-check", false, "do not ask GitHub once a day whether a newer release exists")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -156,12 +158,12 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	reg := engine.NewRegistry(prov)
 	reg.SetVMIDs(vmids)
-	var hostBinDir string
+	var hostBinDir, resolvedExe string
 	if exe, err := os.Executable(); err != nil {
 		slog.Warn("could not locate executable for mhb shim", "err", err)
-	} else if resolved, err := filepath.EvalSymlinks(exe); err != nil {
+	} else if resolvedExe, err = filepath.EvalSymlinks(exe); err != nil {
 		slog.Warn("could not resolve executable symlink for mhb shim", "err", err)
-	} else if dir, err := ensureMHBShim(cfg.DataDir, resolved); err != nil {
+	} else if dir, err := ensureMHBShim(cfg.DataDir, resolvedExe); err != nil {
 		slog.Warn("could not create mhb shim", "err", err)
 	} else {
 		hostBinDir = dir
@@ -176,6 +178,18 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	}
 	collector.LoadFile()
 	consoles := api.NewConsoles()
+	// The update check only reads the latest release from GitHub, at most
+	// once a day; it never downloads or installs anything.
+	var checker *update.Checker
+	var updateSource api.UpdateSource
+	if !*noUpdateCheck {
+		checker = &update.Checker{
+			Current: version,
+			Method:  update.InstallMethod(resolvedExe),
+			Path:    filepath.Join(cfg.DataDir, "update-check.json"),
+		}
+		updateSource = checker
+	}
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
 		Version:       version,
 		Host:          sampler,
@@ -191,6 +205,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		VMIDs:         vmids,
 		DataDir:       cfg.DataDir,
 		HostBinDir:    hostBinDir,
+		Update:        updateSource,
 	}), netx.LocalPrefixes(), *allowTailscale)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
@@ -232,6 +247,13 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	go func() { defer close(collectDone); collector.Run(collectCtx) }()
 	stopCollector := func() { stopCollect(); <-collectDone }
 	defer stopCollector()
+
+	if checker != nil {
+		checkCtx, stopCheck := context.WithCancel(ctx)
+		checkDone := make(chan struct{})
+		go func() { defer close(checkDone); checker.Run(checkCtx) }()
+		defer func() { stopCheck(); <-checkDone }()
+	}
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ServeTLS(ln, "", "") }()

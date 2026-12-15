@@ -95,6 +95,7 @@ export const api = {
   createCompose: (project, yaml, console) => request('POST', '/api/compose', { project, yaml, console }),
   createMachine: (distro, name, console) => request('POST', '/api/machines', { distro, name, console }),
   distros: () => request('GET', '/api/machines/distros'),
+  update: () => request('GET', '/api/update'),
   // History of a target ("host" or a workload ID) over hour|day|week|month|year.
   metrics: (target, range, { signal } = {}) =>
     request('GET', `/api/metrics?target=${encodeURIComponent(target)}&range=${encodeURIComponent(range)}`, undefined, { signal }),

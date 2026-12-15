@@ -110,6 +110,7 @@ make build        # builds the panel and ./macharbor
 | `--data-dir` | `~/Library/Application Support/MacHarbor` | Password hash, certificate, metric history and console logins. |
 | `--allow-tailscale` | off | Also accept connections from your Tailscale network. |
 | `--console-idle` | `15m` | Close a console after this long without input or output (minimum `30s`). |
+| `--no-update-check` | off | Do not ask GitHub once a day whether a newer release exists. |
 
 Other commands: `macharbor version` and `macharbor admin set-password --user <name>`.
 After changing the password, restart MacHarbor.

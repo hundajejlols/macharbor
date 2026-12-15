@@ -154,6 +154,48 @@ func TestServeAcceptsAllowTailscaleFlag(t *testing.T) {
 	}
 }
 
+func TestServeAcceptsNoUpdateCheckFlag(t *testing.T) {
+	dir := t.TempDir()
+	st, err := auth.OpenStore(filepath.Join(dir, "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetCost(4)
+	if err := st.SetPassword("admin", "correct-horse-battery"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	addrc := make(chan string, 1)
+	done := make(chan int, 1)
+	go func() {
+		done <- serveCtx(ctx, []string{"--data-dir", dir, "--listen", "127.0.0.1:0", "--no-update-check"}, io.Discard, func(a string) { addrc <- a })
+	}()
+	select {
+	case <-addrc:
+	case code := <-done:
+		t.Fatalf("serve exited early: %d", code)
+	case <-time.After(10 * time.Second):
+		t.Fatal("server did not start")
+	}
+	stop()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no shutdown")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "update-check.json")); !os.IsNotExist(err) {
+		t.Errorf("update-check.json exists with --no-update-check (err %v)", err)
+	}
+}
+
+func TestUsageMentionsNoUpdateCheck(t *testing.T) {
+	var b strings.Builder
+	usage(&b)
+	if !strings.Contains(b.String(), "--no-update-check") {
+		t.Errorf("usage: %q", b.String())
+	}
+}
+
 func TestUsageMentionsAllowTailscale(t *testing.T) {
 	var b strings.Builder
 	usage(&b)

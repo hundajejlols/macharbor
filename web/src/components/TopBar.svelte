@@ -2,12 +2,31 @@
   import { dismissable } from '../lib/dismiss.js';
   import { live } from '../lib/live.svelte.js';
   import { link } from '../lib/router.svelte.js';
+  import { api } from '../lib/api.js';
+  import { badgeText, REFRESH_MS } from '../lib/update.js';
+  import UpdateDialog from './UpdateDialog.svelte';
 
   // treeOpen / ontoggletree drive the object drawer below 900 px.
   let { username, version = '', onlogout, treeOpen = false, ontoggletree } = $props();
 
   let menuOpen = $state(false);
   let menuButton = $state();
+
+  // "New version available": read on mount and hourly; errors keep the last answer.
+  let updateStatus = $state(null);
+  let updateOpen = $state(false);
+  const updateBadge = $derived(badgeText(updateStatus));
+
+  $effect(() => {
+    const load = () =>
+      api
+        .update()
+        .then((s) => (updateStatus = s))
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => clearInterval(timer);
+  });
 
   function closeMenu(e) {
     menuOpen = false;
@@ -26,6 +45,12 @@
     <span>MacHarbor</span>
     {#if version}<span class="ver" title="MacHarbor {version}">{version.replace(/^v/, '')}</span>{/if}
   </a>
+  {#if updateBadge}
+    <button class="update-badge" type="button" onclick={() => (updateOpen = true)}>{updateBadge}</button>
+  {/if}
+  {#if updateOpen && updateStatus}
+    <UpdateDialog status={updateStatus} onclose={() => (updateOpen = false)} />
+  {/if}
   {#if live.host}<span class="host" title="Host">{live.host.hostname}</span>{/if}
   {#if live.reconnecting}
     <span class="reconnect" role="status" title="Reconnecting…"><span class="spinner" aria-hidden="true"></span><span class="reconnect-text">Reconnecting…</span></span>
@@ -97,6 +122,20 @@
     font-weight: 400;
     font-size: 13px;
     font-variant-numeric: tabular-nums;
+  }
+  .update-badge {
+    padding: 1px 8px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .update-badge:hover {
+    background: var(--accent);
+    color: var(--accent-text);
   }
   .mark {
     width: 22px;
