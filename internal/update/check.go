@@ -3,30 +3,17 @@ package update
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
-
-// LatestReleaseURL is the GitHub API endpoint for the latest stable release.
-const LatestReleaseURL = "https://api.github.com/repos/hundajejlols/macharbor/releases/latest"
-
-// ReleasePagePrefix is the only prefix accepted for a release page link.
-const ReleasePagePrefix = "https://github.com/hundajejlols/macharbor/releases/"
 
 const (
 	defaultInterval   = 24 * time.Hour
 	defaultStartDelay = 30 * time.Second
-	defaultTimeout    = 15 * time.Second
-	maxResponse       = 1 << 20
-	maxNotes          = 20000
 )
 
 // Status is what the panel shows about updates.
@@ -49,7 +36,7 @@ type Checker struct {
 	Method     string                               // "self" or "brew", see InstallMethod
 	Endpoint   string                               // default LatestReleaseURL
 	Path       string                               // update-check.json; "" keeps nothing on disk
-	Client     *http.Client                         // default: a client with a 15 s timeout
+	Client     *http.Client                         // see FetchLatest
 	Now        func() time.Time                     // default time.Now
 	Interval   time.Duration                        // default 24h
 	StartDelay time.Duration                        // default 30s
@@ -84,12 +71,6 @@ func (c *Checker) Status() Status {
 }
 
 func (c *Checker) defaults() {
-	if c.Endpoint == "" {
-		c.Endpoint = LatestReleaseURL
-	}
-	if c.Client == nil {
-		c.Client = &http.Client{Timeout: defaultTimeout}
-	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
@@ -109,7 +90,7 @@ func (c *Checker) defaults() {
 // git describe versions) can never be offered an update, so Run returns at
 // once without asking GitHub.
 func (c *Checker) Run(ctx context.Context) {
-	if !isReleaseVersion(c.Current) {
+	if !IsReleaseVersion(c.Current) {
 		return
 	}
 	c.defaults()
@@ -156,10 +137,10 @@ func (c *Checker) checkOnce(ctx context.Context) {
 	st := c.state
 	c.mu.Unlock()
 	st.CheckedAt = c.Now()
-	if rel, err := c.fetch(ctx); err != nil {
+	if rel, err := FetchLatest(ctx, c.Client, c.Endpoint, c.Current); err != nil {
 		slog.Debug("update check failed", "err", err)
 	} else {
-		st.Latest, st.Notes, st.URL = rel.Latest, rel.Notes, rel.URL
+		st.Latest, st.Notes, st.URL = rel.Tag, rel.Notes, rel.URL
 	}
 	c.mu.Lock()
 	c.state = st
@@ -167,65 +148,6 @@ func (c *Checker) checkOnce(ctx context.Context) {
 	if err := c.save(st); err != nil {
 		slog.Debug("could not save the update check", "err", err)
 	}
-}
-
-type githubRelease struct {
-	TagName    string `json:"tag_name"`
-	Body       string `json:"body"`
-	HTMLURL    string `json:"html_url"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
-}
-
-// fetch returns the latest stable release. The endpoint never returns
-// drafts or pre-releases, so a draft, a pre-release, or a missing or
-// non-vX.Y.Z tag means a bad answer: it is an error and the last good result
-// is kept.
-func (c *Checker) fetch(ctx context.Context) (savedState, error) {
-	var out savedState
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Endpoint, nil)
-	if err != nil {
-		return out, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "MacHarbor/"+c.Current)
-	resp, err := c.Client.Do(req)
-	if err != nil {
-		return out, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return out, fmt.Errorf("GitHub answered %s", resp.Status)
-	}
-	var rel githubRelease
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&rel); err != nil {
-		return out, fmt.Errorf("reading the release: %w", err)
-	}
-	if rel.Draft || rel.Prerelease {
-		return out, fmt.Errorf("the latest release %q is a draft or a pre-release", rel.TagName)
-	}
-	if v, ok := parseVersion(rel.TagName); !ok || len(v.pre) != 0 {
-		return out, fmt.Errorf("the latest release has no stable version tag (%q)", rel.TagName)
-	}
-	out.Latest = rel.TagName
-	out.Notes = truncateNotes(rel.Body)
-	if strings.HasPrefix(rel.HTMLURL, ReleasePagePrefix) {
-		out.URL = rel.HTMLURL
-	}
-	return out, nil
-}
-
-// truncateNotes cuts notes longer than maxNotes bytes at a UTF-8 boundary
-// and marks the cut.
-func truncateNotes(s string) string {
-	if len(s) <= maxNotes {
-		return s
-	}
-	cut := maxNotes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "\n…"
 }
 
 // save writes st atomically with mode 0600.

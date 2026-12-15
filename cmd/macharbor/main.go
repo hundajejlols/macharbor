@@ -55,6 +55,7 @@ func usageFor(w io.Writer, prog string) {
 	fmt.Fprintln(w, "  version   print version")
 	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle, --no-update-check)")
 	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
+	fmt.Fprintln(w, "  update    install the latest release (--check, --yes, --rollback)")
 	fmt.Fprintln(w, "  ls        list containers and machines with IDs [--data-dir <dir>]")
 	fmt.Fprintln(w, "  enter     open a shell in a container or machine [--data-dir <dir>] <id|name>")
 }
@@ -80,6 +81,13 @@ func runWithProg(prog string, args []string, in *os.File, errw io.Writer) int {
 		return adminCmd(args[1:], in, errw)
 	case "serve":
 		return serve(args[1:], errw)
+	case "update":
+		d, err := defaultUpdateDeps(in, errw)
+		if err != nil {
+			fmt.Fprintln(errw, "Error:", err)
+			return 1
+		}
+		return runUpdate(prog, args[1:], d)
 	case "ls":
 		return lsCmd(prog, args[1:], defaultCLIDeps(in, errw))
 	case "enter":

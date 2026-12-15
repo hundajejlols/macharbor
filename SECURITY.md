@@ -25,9 +25,10 @@ MacHarbor is meant for a home network. Its trust model:
 
 Releases after 0.1.3 include `SHA256SUMS.sig`, an Ed25519 signature of
 `SHA256SUMS` made with the project's release key. The public half of that key
-is built into MacHarbor, so MacHarbor can check that a release really comes
-from the project: first the signature, then the checksum of the file. A release
-whose signature does not match must never be installed.
+is built into MacHarbor. Before `macharbor update` replaces anything, it checks,
+in this order, the signature of `SHA256SUMS`, the checksum of the downloaded
+binary, and that the binary reports the version it was published as. If a check
+fails, or the release is not signed, nothing changes.
 
 If the release key is ever lost or leaked, a new key ships in a release that
 must be installed by hand once (as in the README's quick start); its release

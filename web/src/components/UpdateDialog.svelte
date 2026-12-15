@@ -23,7 +23,7 @@
     <p class="desc">You are running {current}.</p>
     {#if status.notes}<pre class="notes">{status.notes}</pre>{/if}
     {#if status.method === 'brew'}
-      <p class="desc">Installed with Homebrew: run <code>brew upgrade macharbor</code>.</p>
+      <p class="desc">Installed with Homebrew: run <code>brew upgrade hundajejlols/macharbor/macharbor</code>.</p>
     {/if}
     {#if url}<p><a href={url} target="_blank" rel="noopener noreferrer">Release page</a></p>{/if}
   </div>

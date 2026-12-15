@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// BrewCommand updates a MacHarbor that was installed with Homebrew.
+const BrewCommand = "brew upgrade hundajejlols/macharbor/macharbor"
+
 // InstallMethod tells how MacHarbor was installed, from the resolved path of
 // its executable: "brew" inside a Homebrew Cellar, otherwise "self". The
 // updater never replaces a binary that Homebrew manages.

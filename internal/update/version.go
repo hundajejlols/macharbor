@@ -11,9 +11,9 @@ import (
 // Such builds are not releases and are never offered updates.
 var describeSuffix = regexp.MustCompile(`(-[0-9]+-g[0-9a-f]+(-dirty)?|-dirty)$`)
 
-// isReleaseVersion reports whether v names a release (vX.Y.Z or
+// IsReleaseVersion reports whether v names a release (vX.Y.Z or
 // vX.Y.Z-pre), not "dev" or a git describe build.
-func isReleaseVersion(v string) bool {
+func IsReleaseVersion(v string) bool {
 	if describeSuffix.MatchString(v) {
 		return false
 	}
@@ -147,7 +147,7 @@ func comparePreID(a, b string) int {
 // running version current. It is false for "dev", for git describe builds,
 // for anything unparsable and for equal versions.
 func Newer(current, latest string) bool {
-	if !isReleaseVersion(current) {
+	if !IsReleaseVersion(current) {
 		return false
 	}
 	cur, _ := parseVersion(current)

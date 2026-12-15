@@ -18,6 +18,7 @@ with live charts of the Mac itself, in one web panel in the spirit of Proxmox.
 [Features](#features) ·
 [Security](#security) ·
 [Start at login](#start-at-login) ·
+[Updating](#updating) ·
 [Console](#console) ·
 [Development](#development)
 
@@ -112,7 +113,8 @@ make build        # builds the panel and ./macharbor
 | `--console-idle` | `15m` | Close a console after this long without input or output (minimum `30s`). |
 | `--no-update-check` | off | Do not ask GitHub once a day whether a newer release exists. |
 
-Other commands: `macharbor version` and `macharbor admin set-password --user <name>`.
+Other commands: `macharbor version`, `macharbor update` (see [Updating](#updating)) and
+`macharbor admin set-password --user <name>`.
 After changing the password, restart MacHarbor.
 
 ## Security
@@ -182,6 +184,31 @@ agent, not a system daemon, because OrbStack only runs inside a logged-in user
 session.
 
 </details>
+
+## Updating
+
+The panel shows a badge next to the version when a newer release is available.
+MacHarbor never updates itself: you start every update.
+
+```sh
+~/macharbor/macharbor update
+```
+
+It shows what changed, asks before it downloads anything, checks the project's
+signature and the checksum, and replaces the binary. Then restart MacHarbor; the
+command prints how. Containers and machines keep running.
+
+| Command | What it does |
+| --- | --- |
+| `macharbor update` | Install the latest release after a yes/no question. |
+| `macharbor update --check` | Only tell whether a newer release exists: exit code `10` if so, `0` if not, `1` on an error. |
+| `macharbor update --rollback` | Go back to the version before the last update, kept as `macharbor.old`. |
+
+`--yes` skips the question, for scripts. `serve --no-update-check` turns off the
+daily check behind the badge; `macharbor update` still works.
+
+**From 0.1.3 or older:** these versions have no `update` command. Download the new
+binary once by hand, as in the [quick start](#quick-start), and restart MacHarbor.
 
 ## Console
 
