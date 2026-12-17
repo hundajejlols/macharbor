@@ -82,8 +82,8 @@ type Options struct {
 	// VMIDs maps workloads to persistent numeric IDs; nil disables VMID
 	// deletion on remove.
 	VMIDs *vmid.Store
-	// Update reports newer releases for GET /api/update; nil means the
-	// check is off (serve --no-update-check).
+	// Update reports and installs newer releases for /api/update; nil means
+	// the check is off (serve --no-update-check).
 	Update UpdateSource
 }
 

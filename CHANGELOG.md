@@ -13,6 +13,10 @@ things.
 - **`macharbor update`** installs the latest release after a yes/no question and
   checks its signature first. `--check` only reports, and `--rollback` goes back
   to the previous version.
+- **Update button in the panel:** the badge opens the release notes and installs
+  the release after a click, with the same signature check. The new version runs
+  once you click **Restart**; the login screen then says which version it was
+  updated to.
 - Consoles that end because the server stops always get their `console closed`
   record in the log.
 

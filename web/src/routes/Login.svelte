@@ -1,11 +1,13 @@
 <script>
   import { api } from '../lib/api.js';
+  import { updatedTo } from '../lib/update.js';
 
   let { onlogin, expired = false } = $props();
   let username = $state('');
   let password = $state('');
   let busy = $state(false);
   let error = $state('');
+  const updated = updatedTo();
 
   async function submit(e) {
     e.preventDefault();
@@ -34,7 +36,8 @@
     <div class="bd">
       <p class="sub">Log in to the server panel</p>
 
-      {#if expired && !error}<p class="banner" role="status">Your session has expired. Please log in again.</p>{/if}
+      {#if updated && !error}<p class="banner" role="status">MacHarbor was updated to {updated}. Please sign in again.</p>
+      {:else if expired && !error}<p class="banner" role="status">Your session has expired. Please log in again.</p>{/if}
 
       <div class="field">
         <label for="login-user">Username</label>

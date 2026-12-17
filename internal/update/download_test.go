@@ -27,6 +27,7 @@ type fakeRelease struct {
 	files map[string][]byte // by "<tag>/<name>"; a missing one is a 404
 	code  map[string]int    // answer this status instead
 	cut   map[string]bool   // break the connection halfway through
+	hold  chan struct{}     // when set, binaries wait until it is closed
 	asked []string
 }
 
@@ -53,8 +54,14 @@ func (r *fakeRelease) serve(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.asked = append(r.asked, key)
 	body, ok := r.files[key]
-	code, cut := r.code[key], r.cut[key]
+	code, cut, hold := r.code[key], r.cut[key], r.hold
 	r.mu.Unlock()
+	if hold != nil && !strings.Contains(key, "SHA256SUMS") {
+		select {
+		case <-hold:
+		case <-req.Context().Done():
+		}
+	}
 	switch {
 	case code != 0:
 		w.WriteHeader(code)

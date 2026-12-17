@@ -1,9 +1,10 @@
 <script>
   import { dismissable } from '../lib/dismiss.js';
   import { live } from '../lib/live.svelte.js';
+  import { notify } from '../lib/notices.svelte.js';
   import { link } from '../lib/router.svelte.js';
   import { api } from '../lib/api.js';
-  import { badgeText, REFRESH_MS } from '../lib/update.js';
+  import { badgeText, createWatcher, isInstalled, isRunning, loadStatus, panelIsStale, requestUpdate, REFRESH_MS } from '../lib/update.js';
   import UpdateDialog from './UpdateDialog.svelte';
 
   // treeOpen / ontoggletree drive the object drawer below 900 px.
@@ -15,18 +16,57 @@
   // "New version available": read on mount and hourly; errors keep the last answer.
   let updateStatus = $state(null);
   let updateOpen = $state(false);
+  let updateLate = $state(false); // the server did not come back in time
   const updateBadge = $derived(badgeText(updateStatus));
 
+  // Follows a running update, also while the dialog is closed.
+  const watcher = createWatcher({
+    load: () => loadStatus(api),
+    onstatus: (s) => {
+      setUpdateStatus(s);
+      if (updateOpen) return;
+      if (s.state === 'failed') notify(`MacHarbor was not updated: ${s.error}`, 'error');
+      if (isInstalled(s)) notify(`MacHarbor ${s.latest.replace(/^v/, '')} is installed. Restart MacHarbor to use it.`, 'success');
+    },
+    onlate: (late) => (updateLate = late),
+  });
+
+  function setUpdateStatus(s) {
+    // The server was updated and this browser has signed in again in another
+    // tab, so no 401 told this page that it runs the old panel.
+    if (panelIsStale(version, s.current)) {
+      location.reload();
+      return;
+    }
+    updateStatus = s;
+    if (isRunning(s)) watcher.start(); // also one started in another tab
+  }
+
   $effect(() => {
-    const load = () =>
-      api
-        .update()
-        .then((s) => (updateStatus = s))
-        .catch(() => {});
+    const load = () => loadStatus(api).then(setUpdateStatus).catch(() => {});
     load();
     const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      watcher.stop();
+    };
   });
+
+  async function startUpdate() {
+    updateLate = false;
+    setUpdateStatus(await requestUpdate(api, updateStatus.latest));
+  }
+
+  async function restartUpdate() {
+    updateLate = false;
+    try {
+      setUpdateStatus(await api.restartUpdate());
+    } catch (e) {
+      // Another tab may have restarted it already: show what is true now.
+      loadStatus(api).then(setUpdateStatus).catch(() => {});
+      throw e;
+    }
+  }
 
   function closeMenu(e) {
     menuOpen = false;
@@ -48,8 +88,8 @@
   {#if updateBadge}
     <button class="update-badge" type="button" onclick={() => (updateOpen = true)}>{updateBadge}</button>
   {/if}
-  {#if updateOpen && updateStatus}
-    <UpdateDialog status={updateStatus} onclose={() => (updateOpen = false)} />
+  {#if updateOpen && updateBadge}
+    <UpdateDialog status={updateStatus} late={updateLate} onupdate={startUpdate} onrestart={restartUpdate} onclose={() => (updateOpen = false)} />
   {/if}
   {#if live.host}<span class="host" title="Host">{live.host.hostname}</span>{/if}
   {#if live.reconnecting}

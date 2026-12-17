@@ -187,16 +187,24 @@ session.
 
 ## Updating
 
-The panel shows a badge next to the version when a newer release is available.
-MacHarbor never updates itself: you start every update.
+MacHarbor never updates itself: you start every update, in the panel or in the
+terminal. Both check the project's signature and the checksum before they replace
+the binary, and keep the previous version. Containers and machines keep running.
+
+**In the panel**, a badge next to the version shows when a newer release is
+available. Click it to read what changed, then click **Update**. MacHarbor
+installs the release and keeps running the old version until you click
+**Restart**, now or later. The restart signs everyone out, closes open consoles
+and cancels anything being created at that moment.
+
+**In the terminal:**
 
 ```sh
 ~/macharbor/macharbor update
 ```
 
-It shows what changed, asks before it downloads anything, checks the project's
-signature and the checksum, and replaces the binary. Then restart MacHarbor; the
-command prints how. Containers and machines keep running.
+It shows what changed and asks before it downloads anything. Then restart
+MacHarbor; the command prints how.
 
 | Command | What it does |
 | --- | --- |
@@ -205,7 +213,11 @@ command prints how. Containers and machines keep running.
 | `macharbor update --rollback` | Go back to the version before the last update, kept as `macharbor.old`. |
 
 `--yes` skips the question, for scripts. `serve --no-update-check` turns off the
-daily check behind the badge; `macharbor update` still works.
+daily check behind the badge, and with it the panel's **Update** button;
+`macharbor update` still works.
+
+If the panel does not come back after an update, look at the log and run
+`~/macharbor/macharbor update --rollback` on the Mac, then start MacHarbor again.
 
 **From 0.1.3 or older:** these versions have no `update` command. Download the new
 binary once by hand, as in the [quick start](#quick-start), and restart MacHarbor.

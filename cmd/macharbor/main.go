@@ -101,11 +101,34 @@ func runWithProg(prog string, args []string, in *os.File, errw io.Writer) int {
 func serve(args []string, errw io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serveCtx(ctx, args, errw, nil)
+	// Looked up first: the update puts another file at this path.
+	exe, exeErr := resolvedExecutable()
+	code := serveCtx(ctx, args, errw, nil)
+	if code != exitUpdateRestart {
+		return code
+	}
+	if ctx.Err() != nil { // stopped by the user in the last moment
+		return 0
+	}
+	if exeErr != nil {
+		fmt.Fprintln(errw, "Error:", exeErr)
+		return 1
+	}
+	return restartServer(exe, underLaunchd(os.Getenv("XPC_SERVICE_NAME"), os.Getppid()), syscall.Exec, errw)
 }
 
-// serveCtx runs the server until ctx is done. onListen, when non-nil, is
-// called with the bound address once the listener is open.
+// resolvedExecutable is the path of the running binary without symlinks.
+func resolvedExecutable() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+// serveCtx runs the server until ctx is done, or until the panel asks for a
+// restart into an update; then it returns exitUpdateRestart. onListen, when
+// non-nil, is called with the bound address once the listener is open.
 func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(addr string)) int {
 	cfg := config.Default()
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
@@ -166,11 +189,10 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	reg := engine.NewRegistry(prov)
 	reg.SetVMIDs(vmids)
-	var hostBinDir, resolvedExe string
-	if exe, err := os.Executable(); err != nil {
+	var hostBinDir string
+	resolvedExe, err := resolvedExecutable()
+	if err != nil {
 		slog.Warn("could not locate executable for mhb shim", "err", err)
-	} else if resolvedExe, err = filepath.EvalSymlinks(exe); err != nil {
-		slog.Warn("could not resolve executable symlink for mhb shim", "err", err)
 	} else if dir, err := ensureMHBShim(cfg.DataDir, resolvedExe); err != nil {
 		slog.Warn("could not create mhb shim", "err", err)
 	} else {
@@ -186,8 +208,10 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	}
 	collector.LoadFile()
 	consoles := api.NewConsoles()
-	// The update check only reads the latest release from GitHub, at most
-	// once a day; it never downloads or installs anything.
+	// The checker only reads the latest release from GitHub, at most once a
+	// day. The runner installs it, and later restarts the server into it, only
+	// when the user asks.
+	updated := make(chan struct{}) // closed when the user asked for that restart
 	var checker *update.Checker
 	var updateSource api.UpdateSource
 	if !*noUpdateCheck {
@@ -196,7 +220,10 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 			Method:  update.InstallMethod(resolvedExe),
 			Path:    filepath.Join(cfg.DataDir, "update-check.json"),
 		}
-		updateSource = checker
+		updateCtx, stopUpdate := context.WithCancel(ctx)
+		runner := newUpdateRunner(updateCtx, checker, resolvedExe, func() { close(updated) })
+		defer func() { stopUpdate(); runner.Wait() }()
+		updateSource = runner
 	}
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
 		Version:       version,
@@ -263,6 +290,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		defer func() { stopCheck(); <-checkDone }()
 	}
 
+	exitCode := 0
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ServeTLS(ln, "", "") }()
 	select {
@@ -270,6 +298,9 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		cancelBase()
 		fmt.Fprintln(errw, "Server error:", err)
 		return 1
+	case <-updated:
+		slog.Info("restarting to finish the update")
+		exitCode = exitUpdateRestart
 	case <-ctx.Done():
 	}
 	// Cancelling the base context ends long-lived requests (SSE streams of
@@ -286,7 +317,10 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		slog.Warn("shutdown timed out, closing connections", "err", err)
 		_ = srv.Close()
 	}
-	return 0
+	if ctx.Err() != nil { // the user's own stop wins over the restart
+		return 0
+	}
+	return exitCode
 }
 
 const (

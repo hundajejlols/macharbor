@@ -8,6 +8,7 @@
   import { refresh, reset, start } from './lib/live.svelte.js';
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
+  import { forgetUpdate, panelIsStale, updatedTo } from './lib/update.js';
   import { tick } from 'svelte';
   import { link, navigate, router } from './lib/router.svelte.js';
   import CreateCompose from './routes/CreateCompose.svelte';
@@ -33,6 +34,7 @@
       const me = await api.me();
       username = me.username;
       version = me.version || '';
+      forgetUpdate(); // signed in: the login screen has nothing to explain
       phase = 'app';
     } catch (e) {
       if (e.status === 401) phase = 'login';
@@ -45,10 +47,15 @@
   // deliberate logout are not reported as an expired session.
   const session = createLogout({ stopLive: reset, apiLogout: () => api.logout() });
 
-  // Any 401 from the API (expired session) returns to the login screen.
+  // Any 401 from the API (expired session) returns to the login screen. After
+  // an update the page is loaded again, because it still runs the old panel.
   $effect(() => {
     const onUnauthorized = () => {
       if (session.isSessionExpiry(phase)) {
+        if (updatedTo()) {
+          location.reload();
+          return;
+        }
         expired = true;
         phase = 'login';
       }
@@ -66,7 +73,14 @@
 
   function onlogin(name) {
     username = name;
-    api.me().then((me) => (version = me.version || '')).catch(() => {});
+    forgetUpdate();
+    api
+      .me()
+      .then((me) => {
+        if (panelIsStale(version, me.version)) location.reload();
+        else version = me.version || '';
+      })
+      .catch(() => {});
     expired = false;
     phase = 'app';
   }

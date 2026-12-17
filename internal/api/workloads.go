@@ -31,6 +31,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/engines", s.handleEngines)
 	mux.HandleFunc("GET /api/host", s.handleHost)
 	mux.HandleFunc("GET /api/update", s.handleUpdate)
+	mux.HandleFunc("POST /api/update", s.handleUpdateStart)
+	mux.HandleFunc("POST /api/update/restart", s.handleUpdateRestart)
 	mux.HandleFunc("GET /api/host/console", s.handleHostConsole)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/metrics", s.handleMetrics)

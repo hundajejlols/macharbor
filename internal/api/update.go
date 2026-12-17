@@ -1,14 +1,20 @@
 package api
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/hundajejlols/macharbor/internal/update"
 )
 
-// UpdateSource reports whether a newer release exists (update.Checker).
+// UpdateSource reports whether a newer release exists; on request it installs
+// it, and on another request it restarts the server into it (update.Runner).
 type UpdateSource interface {
 	Status() update.Status
+	Start(tag string) error
+	Restart() error
 }
 
 // handleUpdate answers GET /api/update. Without a source (serve
@@ -19,4 +25,58 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.opts.Update.Status())
+}
+
+// handleUpdateStart answers POST /api/update: it starts the update to the
+// release the user confirmed. GET /api/update then tells how it goes.
+func (s *server) handleUpdateStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tag string `json:"tag"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if s.opts.Update == nil {
+		writeErrMsg(w, http.StatusConflict, "The update check is turned off")
+		return
+	}
+	if err := s.opts.Update.Start(req.Tag); err != nil {
+		writeUpdateError(w, err)
+		return
+	}
+	slog.Info("update requested", "user", current(r).session.Username, "remote", clientIP(r), "tag", req.Tag)
+	writeJSON(w, http.StatusAccepted, s.opts.Update.Status())
+}
+
+// handleUpdateRestart answers POST /api/update/restart: it restarts the server
+// into the installed update. This signs everyone out and closes open consoles,
+// so the user asks for it separately.
+func (s *server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Update == nil {
+		writeErrMsg(w, http.StatusConflict, "The update check is turned off")
+		return
+	}
+	if err := s.opts.Update.Restart(); err != nil {
+		writeUpdateError(w, err)
+		return
+	}
+	slog.Info("update restart requested", "user", current(r).session.Username, "remote", clientIP(r))
+	writeJSON(w, http.StatusAccepted, s.opts.Update.Status())
+}
+
+func writeUpdateError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, update.ErrBusy):
+		writeErrMsg(w, http.StatusConflict, "An update is already running")
+	case errors.Is(err, update.ErrNotOffered):
+		writeErrMsg(w, http.StatusConflict, "This version is no longer offered. Reload the page.")
+	case errors.Is(err, update.ErrNotInstalled):
+		writeErrMsg(w, http.StatusConflict, "No installed update is waiting for a restart")
+	case errors.Is(err, update.ErrBrew):
+		writeErrMsg(w, http.StatusConflict, "MacHarbor was installed with Homebrew. Run: "+update.BrewCommand)
+	case errors.Is(err, context.Canceled):
+		writeErrMsg(w, http.StatusServiceUnavailable, "The server is shutting down")
+	default:
+		writeError(w, err)
+	}
 }

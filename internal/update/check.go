@@ -26,6 +26,10 @@ type Status struct {
 	URL       string    `json:"url,omitempty"`
 	Method    string    `json:"method"` // "self" or "brew"
 	CheckedAt time.Time `json:"checkedAt,omitzero"`
+
+	// State and Error describe an update started in the panel, see Runner.
+	State string `json:"state,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // Checker asks GitHub for the latest release at most once per Interval, also

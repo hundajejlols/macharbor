@@ -32,6 +32,33 @@ describe('request', () => {
     expect(JSON.parse(init.body)).toEqual({ name: 'web' });
   });
 
+  it('startUpdate sends the tag with the CSRF token', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(202, { state: 'downloading' }));
+    expect(await api.startUpdate('v0.2.1')).toEqual({ state: 'downloading' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect([init.method, url]).toEqual(['POST', '/api/update']);
+    expect(init.headers['X-CSRF-Token']).toBe('tok-123');
+    expect(JSON.parse(init.body)).toEqual({ tag: 'v0.2.1' });
+  });
+
+  it('restartUpdate sends the CSRF token', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(202, { state: 'restarting' }));
+    expect(await api.restartUpdate()).toEqual({ state: 'restarting' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect([init.method, url]).toEqual(['POST', '/api/update/restart']);
+    expect(init.headers['X-CSRF-Token']).toBe('tok-123');
+  });
+
+  it('update passes its signal on, and a timeout means the server cannot be reached', async () => {
+    fetchMock.mockImplementation(
+      (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+    );
+    const signal = AbortSignal.timeout(5);
+    const answer = api.update({ signal });
+    expect(fetchMock.mock.calls[0][1].signal).toBe(signal);
+    await expect(answer).rejects.toMatchObject({ status: 0, message: 'Cannot reach the server' });
+  });
+
   it('does not send the CSRF token on GET', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { ok: true }));
     await request('GET', '/api/host');
