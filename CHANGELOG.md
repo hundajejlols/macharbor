@@ -4,7 +4,11 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-18
+
+MacHarbor can now update itself, but only when you say so. Versions 0.1.3 and
+older have no updater: download this release once by hand, as in the README's
+quick start, and restart MacHarbor.
 
 - Releases are signed: each release includes `SHA256SUMS.sig`, an Ed25519
   signature of `SHA256SUMS` made with the project key.
