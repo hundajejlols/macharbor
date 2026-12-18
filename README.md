@@ -4,10 +4,11 @@
 
 # MacHarbor
 
-**Turn a Mac into a home server you manage from the browser.**
+**Turn a Mac mini, or any other Mac, into a home server you manage from the browser.**
 
 Containers, Compose projects and Linux machines from [OrbStack](https://orbstack.dev),
-with live charts of the Mac itself, in one web panel in the spirit of Proxmox.
+with live charts of the Mac itself, in one self-hosted web panel: a free,
+open-source, Proxmox-style dashboard for macOS.
 
 [![Latest release](https://img.shields.io/github/v/release/hundajejlols/macharbor?label=release)](https://github.com/hundajejlols/macharbor/releases/latest)
 [![CI](https://github.com/hundajejlols/macharbor/actions/workflows/ci.yml/badge.svg)](https://github.com/hundajejlols/macharbor/actions/workflows/ci.yml)
@@ -16,10 +17,12 @@ with live charts of the Mac itself, in one web panel in the spirit of Proxmox.
 
 [Quick start](#quick-start) ·
 [Features](#features) ·
+[Comparison](#how-it-compares) ·
 [Security](#security) ·
 [Start at login](#start-at-login) ·
 [Updating](#updating) ·
 [Console](#console) ·
+[FAQ](#faq) ·
 [Development](#development)
 
 </div>
@@ -41,6 +44,21 @@ with live charts of the Mac itself, in one web panel in the spirit of Proxmox.
 
 **Planned:** full virtual machines (Tart, then QEMU),
 a "server mode" that tunes macOS for always-on use, and an installer.
+
+## How it compares
+
+Other projects also turn a Mac into a server. As of December 2026:
+
+| | MacHarbor | [Proxmacs](https://github.com/buldezir/proxmacs) | [Udon](https://udon.sh) |
+| --- | --- | --- | --- |
+| **Runs** | Containers, Compose projects and Linux machines, through OrbStack | Full Linux and macOS virtual machines, through Tart | Containers (Apple's container engine or OrbStack), Linux virtual machines, a catalog of apps |
+| **Macs** | Apple Silicon and Intel | Apple Silicon, macOS 26 or later | Apple Silicon, macOS 26 or later |
+| **Price** | Free, MIT license | Free, AGPL-3.0 license | Paid, one-time license after a free trial |
+
+- **Choose MacHarbor** for Docker containers, Compose projects and light Linux
+  machines in one panel, or if your Mac has an Intel processor.
+- **Choose Proxmacs** for full virtual machines with scheduled backups.
+- **Choose Udon** for an app catalog, file sharing or an AI assistant.
 
 ## Quick start
 
@@ -269,6 +287,51 @@ ln -sf /path/to/macharbor /usr/local/bin/mhb
 - Console logins are kept in `console-logins.json` in the data directory.
 
 </details>
+
+## FAQ
+
+### How do I use a Mac mini as a home server?
+
+1. Install [OrbStack](https://orbstack.dev), which runs the containers and Linux
+   machines.
+2. Install MacHarbor with the [quick start](#quick-start) and open the panel from
+   any computer on your network.
+3. Set it to [start at login](#start-at-login). The same section lists the
+   settings that bring the Mac back on its own after a reboot or a power loss.
+4. Keep the Mac awake: in System Settings → Energy, turn on "Prevent automatic
+   sleeping when the display is off".
+
+Then create containers, Compose projects and Linux machines in the panel.
+
+### Is there a Proxmox for Mac?
+
+Proxmox VE is an operating system of its own and does not run on macOS.
+MacHarbor brings a similar way of working to a Mac without replacing macOS: a
+resource tree with numeric IDs, live charts and consoles in the browser. It
+manages containers and Linux machines, not full virtual machines yet; those are
+planned.
+
+### Can I run Docker containers and Compose projects on it?
+
+Yes, anything OrbStack can run. Create a container from an image, or paste a
+`compose.yaml`. Containers that already exist in OrbStack show up as well.
+
+### Does it work on a Mac Studio, an iMac or a MacBook?
+
+Yes, on any Apple Silicon or Intel Mac that runs OrbStack. The Mac has to stay
+awake and logged in, so a desktop Mac is the easier choice.
+
+### Can I reach it away from home?
+
+Yes, over [Tailscale](https://tailscale.com) with `--allow-tailscale`, or through
+another VPN into your home network. Do not expose the panel to the internet; see
+[Security](#security).
+
+### Is it free?
+
+MacHarbor is free and open source under the MIT license. OrbStack is a separate
+product: free for personal, non-commercial use and
+[paid for commercial use](https://orbstack.dev/pricing).
 
 ## Development
 
