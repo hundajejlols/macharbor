@@ -12,6 +12,9 @@ things.
   place of the current object, whose state is backed up first. The folder is
   `~/MacHarbor Backups` until you choose another one, for example on an external
   drive.
+- **Automatic backups:** one switch backs up everything that is running, every day
+  at a chosen time, and keeps the last 7 of each object, or another number. A
+  missed run is made up. Off by default.
 - **Setup on the first start:** `macharbor serve` without a password no longer
   exits. It opens a setup in the browser: your account, a check of OrbStack, who
   can reach the panel (home network, or also Tailscale), and start at login. The

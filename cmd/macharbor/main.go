@@ -322,7 +322,11 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 
 	recoverCtx, stopRecover := context.WithCancel(ctx)
 	recoverDone := make(chan struct{})
-	go func() { defer close(recoverDone); backups.RunRecovery(recoverCtx, 10*time.Second) }()
+	go func() {
+		defer close(recoverDone)
+		backups.RunRecovery(recoverCtx, 10*time.Second)
+		backups.RunAuto(recoverCtx, time.Minute)
+	}()
 	// Closing cancels a running backup, which starts the stopped apps again.
 	defer func() { stopRecover(); <-recoverDone; backups.Close(backupCloseTimeout) }()
 

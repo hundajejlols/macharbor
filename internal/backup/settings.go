@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
 )
@@ -15,6 +16,11 @@ type settings struct {
 	// Choices says for an object ("container/app") which of its folders the
 	// user ticked the last time.
 	Choices map[string]map[string]bool `json:"choices,omitempty"`
+	Auto    *Auto                      `json:"auto,omitempty"` // nil: never set
+	// AutoSince is when the last daily run started, or when the time was chosen:
+	// a run is due when its time has passed since then.
+	AutoSince time.Time `json:"autoSince,omitzero"`
+	AutoRun   *AutoRun  `json:"autoRun,omitempty"` // the last one
 }
 
 // folder returns the backup folder and why it cannot be used, if so. The default
@@ -88,7 +94,8 @@ func (m *Manager) choice(key string) map[string]bool {
 func (m *Manager) saveChoice(key string, c map[string]bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	next := settings{Folder: m.settings.Folder, Choices: map[string]map[string]bool{key: c}}
+	next := m.settings
+	next.Choices = map[string]map[string]bool{key: c}
 	for k, v := range m.settings.Choices {
 		if k != key {
 			next.Choices[k] = v

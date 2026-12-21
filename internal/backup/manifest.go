@@ -27,6 +27,7 @@ const (
 	KindMachine   = "machine"
 
 	TriggerManual        = "manual"
+	TriggerAuto          = "auto"
 	TriggerBeforeRestore = "before-restore"
 
 	dataVolume = "volume"

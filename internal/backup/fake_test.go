@@ -595,6 +595,7 @@ type fakeMachines struct {
 	running map[string]bool
 	log     []string
 	fail    map[string]error
+	listErr error
 }
 
 func newFakeMachines() *fakeMachines {
@@ -609,6 +610,9 @@ func (m *fakeMachines) step(op, name string) error {
 func (m *fakeMachines) List(context.Context) ([]engine.Workload, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
 	var out []engine.Workload
 	for n := range m.content {
 		w := engine.Workload{ID: "orbstack/machine/" + n, Name: n, Kind: engine.KindMachine, State: engine.StateStopped}

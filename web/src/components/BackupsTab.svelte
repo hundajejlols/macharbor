@@ -1,10 +1,12 @@
 <script>
   // Node → Backups: the folder, the running or last job, and the backups.
+  import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { BACKUP_KIND } from '../lib/backups.js';
+  import { BACKUP_KIND, TRIGGER_LABEL } from '../lib/backups.js';
   import { backups, loadBackups, setBackupFolder } from '../lib/backups.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { notify } from '../lib/notices.svelte.js';
+  import AutoBackups from './AutoBackups.svelte';
   import BackupJob from './BackupJob.svelte';
   import Box from './Box.svelte';
   import Dialog from './Dialog.svelte';
@@ -25,7 +27,12 @@
   const used = $derived((list?.backups ?? []).reduce((sum, b) => sum + b.bytes, 0));
   const date = (s) => new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
-  loadBackups();
+  // A daily run may start while the page is open.
+  $effect(() => {
+    untrack(loadBackups);
+    const timer = setInterval(loadBackups, 15000);
+    return () => clearInterval(timer);
+  });
 
   function edit() {
     folder = list.folder;
@@ -108,6 +115,8 @@
     {/if}
   </Box>
 
+  <AutoBackups auto={list.auto} />
+
   {#if list.job}
     <Box title={running ? 'In progress' : 'Last backup or restore'} wide><BackupJob job={list.job} /></Box>
   {/if}
@@ -131,7 +140,7 @@
               <tr>
                 <td class="name">
                   <strong>{b.name}</strong>
-                  {#if b.trigger === 'before-restore'}<small>made before a restore</small>{/if}
+                  {#if TRIGGER_LABEL[b.trigger]}<small>{TRIGGER_LABEL[b.trigger]}</small>{/if}
                   {#if b.skipped.length}<small title={b.skipped.join('\n')}>without {b.skipped.length === 1 ? 'one folder' : `${b.skipped.length} folders`}</small>{/if}
                 </td>
                 <td class="muted nowrap">{BACKUP_KIND[b.kind] || b.kind}</td>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupTarget, canBackUp, defaultInclude, exists, finishedNotice, jobPercent, jobTitle, planBytes } from './backups.js';
+import { autoSummary, backupTarget, canBackUp, defaultInclude, exists, finishedNotice, jobPercent, jobTitle, planBytes, TRIGGER_LABEL } from './backups.js';
 
 describe('backupTarget', () => {
   it('is the object itself', () => {
@@ -84,4 +84,23 @@ describe('finishedNotice', () => {
   });
   it('notices a job that started and ended between two looks', () =>
     expect(finishedNotice(run, { ...run, seq: 2, name: 'other', state: 'done' }).text).toBe('Backed up “other”'));
+});
+
+describe('autoSummary', () => {
+  const at = '2026-01-02T03:00:00Z';
+  it('tells how the last daily run went', () => {
+    expect(autoSummary({ running: false, last: null })).toBe('');
+    expect(autoSummary({ running: true, last: { started: at, finished: null, done: 1, problems: [] } })).toBe('Running now');
+    expect(autoSummary({ running: false, last: { finished: at, done: 3, problems: [], canceled: false } })).toBe('3 backed up');
+    expect(autoSummary({ running: false, last: { finished: at, done: 0, problems: [], canceled: false } })).toBe('nothing was running');
+    expect(autoSummary({ running: false, last: { finished: at, done: 1, problems: [{}], canceled: false } })).toBe('1 backed up, 1 problem');
+    expect(autoSummary({ running: false, last: { finished: at, done: 0, problems: [{}, {}], canceled: false } })).toBe('0 backed up, 2 problems');
+    expect(autoSummary({ running: false, last: { finished: at, done: 1, problems: [], canceled: true } })).toBe('canceled after 1 backup');
+    expect(autoSummary({ running: false, last: { finished: null, done: 0, problems: [], canceled: false } })).toBe('interrupted, because MacHarbor was stopped');
+  });
+});
+
+describe('TRIGGER_LABEL', () => {
+  it('marks what the user did not make by hand', () =>
+    expect(TRIGGER_LABEL).toEqual({ auto: 'automatic', 'before-restore': 'made before a restore' }));
 });

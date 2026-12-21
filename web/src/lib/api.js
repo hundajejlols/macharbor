@@ -115,6 +115,8 @@ export const api = {
   deleteBackup: (backup) => request('DELETE', `/api/backups/${encodeURIComponent(backup)}`),
   cancelBackup: () => request('POST', '/api/backups/cancel'),
   setBackupFolder: (folder) => request('PUT', '/api/backups/settings', { folder }),
+  // The daily run: {enabled, time, keep}.
+  setAutoBackup: (auto) => request('PUT', '/api/backups/settings', { auto }),
   // History of a target ("host" or a workload ID) over hour|day|week|month|year.
   metrics: (target, range, { signal } = {}) =>
     request('GET', `/api/metrics?target=${encodeURIComponent(target)}&range=${encodeURIComponent(range)}`, undefined, { signal }),

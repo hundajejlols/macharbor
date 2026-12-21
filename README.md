@@ -41,10 +41,10 @@ open-source, Proxmox-style dashboard for macOS.
 | 🔁 **Manage** | Start, stop, restart and delete, with logs for containers. |
 | 📈 **Charts** | CPU, memory and network history for the Mac and for each workload, over the last hour, day or week, kept across restarts. |
 | 🖥️ **Console** | A terminal in the browser for the Mac itself (**Node → Shell**) and any running container or machine, behind its own login, plus `mhb enter` from the shell. |
-| 💾 **Backups** | Back up a container, a Compose project or a Linux machine with one click, with its data, and restore it as a copy or in place of the current one. |
+| 💾 **Backups** | Back up a container, a Compose project or a Linux machine with one click, with its data, and restore it as a copy or in place of the current one. By hand, or every day for everything that runs. |
 | 🔒 **Secure by default** | HTTPS, one administrator account, login rate limiting, and access from your local network only (Tailscale if you allow it). |
 
-**Planned:** scheduled backups, full virtual machines (Tart, then QEMU),
+**Planned:** full virtual machines (Tart, then QEMU),
 a "server mode" that tunes macOS for always-on use, and an installer.
 
 ## How it compares
@@ -55,12 +55,12 @@ Other projects also turn a Mac into a server. As of December 2026:
 | --- | --- | --- | --- |
 | **Runs** | Containers, Compose projects and Linux machines, through OrbStack | Full Linux and macOS virtual machines, through Tart (QEMU on Linux) | Containers (Apple's container engine or OrbStack), Linux virtual machines, a catalog of apps |
 | **Macs** | Apple Silicon and Intel | Apple Silicon, macOS 26 or later, or a Mac that runs Linux | Apple Silicon, macOS 26 or later |
-| **Backups** | Containers, Compose projects and Linux machines, by hand, to a folder or drive | Virtual machines, by hand or on a schedule, to a drive, a network share or Proxmox Backup Server | See its site |
+| **Backups** | Containers, Compose projects and Linux machines, by hand or once a day, to a folder or drive | Virtual machines, by hand or on a schedule, to a drive, a network share or Proxmox Backup Server | See its site |
 | **Price** | Free, MIT license | Free, AGPL-3.0 license | Paid, one-time license after a free trial |
 
 - **Choose MacHarbor** for Docker containers, Compose projects and light Linux
   machines in one panel, or if your Mac has an Intel processor.
-- **Choose Proxmacs** for full virtual machines with scheduled and offsite backups.
+- **Choose Proxmacs** for full virtual machines with offsite backups.
 - **Choose Udon** for an app catalog, file sharing or an AI assistant.
 
 ## Quick start
@@ -229,13 +229,20 @@ whole project.
   start it. **Replace** puts the backup in place of the current object, after
   backing up the current state.
 
+**Automatic backups**, on the same page and off at first, back up everything that
+is running, every day at the time you choose, and keep the last 7 of each object,
+or another number. A run that the Mac slept through starts when it wakes up. Only
+automatic backups are ever deleted, and at least 5 GB of the disk stays free. The
+page shows what went wrong in the last run.
+
 <details>
 <summary><b>What to know before you rely on it</b></summary>
 
 - Backups are not encrypted and contain the passwords in your apps' settings.
   Only your Mac user can read the folder, but an external drive may not enforce
   that.
-- Backups are made by hand for now.
+- Every backup is a full copy, so seven backups of a 2 GB app can take up to 14 GB.
+- The daily run leaves out what is stopped, and containers started with `--rm`.
 - A copy uses the same ports as the original, so the two cannot run at the same
   time, and it does not start by itself after a reboot.
 - Containers started with `--rm` cannot be backed up, because stopping deletes

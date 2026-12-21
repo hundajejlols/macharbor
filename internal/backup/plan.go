@@ -187,7 +187,7 @@ func (m *Manager) load(ctx context.Context, kind, name string, rows []dockerapi.
 			return t, err
 		}
 		if c.HostConfig.AutoRemove {
-			return t, engine.Conflict("“" + c.name() + "” was started with --rm: it is deleted when it stops, so it cannot be backed up.")
+			return t, oneShot{engine.Conflict("“" + c.name() + "” was started with --rm: it is deleted when it stops, so it cannot be backed up.")}
 		}
 		t.containers = append(t.containers, c)
 	}
@@ -197,6 +197,11 @@ func (m *Manager) load(ctx context.Context, kind, name string, rows []dockerapi.
 	t.sources, err = m.sources(ctx, t.containers, realPath(folder))
 	return t, err
 }
+
+// oneShot is the refusal of a container that stopping deletes.
+type oneShot struct{ error }
+
+func (e oneShot) Unwrap() error { return e.error }
 
 func parseContainer(raw []byte) (container, error) {
 	c := container{raw: raw}

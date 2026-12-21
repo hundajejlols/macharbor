@@ -4,7 +4,7 @@
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { BACKUP_KIND, defaultInclude, planBytes } from '../lib/backups.js';
-  import { backups, jobRunning, loadBackups } from '../lib/backups.svelte.js';
+  import { backups, loadBackups } from '../lib/backups.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import BackupJob from './BackupJob.svelte';
   import Dialog from './Dialog.svelte';

@@ -225,6 +225,7 @@ describe('backup calls', () => {
     await api.deleteBackup('20261221-100000-n8n');
     await api.cancelBackup();
     await api.setBackupFolder('/Volumes/Backup');
+    await api.setAutoBackup({ enabled: true, time: '03:00', keep: 7 });
     expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url, init.body && JSON.parse(init.body)])).toEqual([
       ['GET', '/api/backups', undefined],
       ['GET', '/api/backups/plan?id=orbstack%2Fcontainer%2Fabc', undefined],
@@ -233,6 +234,7 @@ describe('backup calls', () => {
       ['DELETE', '/api/backups/20261221-100000-n8n', undefined],
       ['POST', '/api/backups/cancel', undefined],
       ['PUT', '/api/backups/settings', { folder: '/Volumes/Backup' }],
+      ['PUT', '/api/backups/settings', { auto: { enabled: true, time: '03:00', keep: 7 } }],
     ]);
   });
 });

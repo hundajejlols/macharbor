@@ -5,11 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/hundajejlols/macharbor/internal/backup"
 	"github.com/hundajejlols/macharbor/internal/dockerapi"
+	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
 )
@@ -189,9 +193,66 @@ func TestWithOrbStack(t *testing.T) {
 			}
 		}
 	})
+	t.Run("daily", func(t *testing.T) {
+		var ahead atomic.Int64
+		daily, err := backup.New(backup.Options{Docker: onlyTestContainers{dockerapi.New(filepath.Join(home, ".orbstack/run/docker.sock"))},
+			Machines: onlyTestMachines{prov.Machines()}, DataDir: filepath.Join(root, "daily"), DefaultFolder: filepath.Join(root, "daily backups"),
+			ComposeDir: composeDir, Home: home, Version: "test", Now: func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustDir(filepath.Join(root, "daily"))
+		if err := daily.SetAuto(backup.Auto{Enabled: true, Time: "03:00", Keep: 1}); err != nil {
+			t.Fatal(err)
+		}
+		runs, stop := context.WithCancel(ctx)
+		ended := make(chan struct{})
+		go func() { defer close(ended); daily.RunAuto(runs, 100*time.Millisecond) }()
+		defer func() { stop(); <-ended }()
+		for day := int64(1); day <= 2; day++ {
+			from := time.Now().Add(time.Duration(day) * 24 * time.Hour)
+			ahead.Store(day * int64(24*time.Hour))
+			var a backup.AutoStatus
+			for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+				if a = daily.Status(ctx).Auto; a.Last != nil && a.Last.Finished != nil && a.Last.Finished.After(from) {
+					break
+				}
+			}
+			var names []string
+			for _, b := range daily.Status(ctx).Backups {
+				names = append(names, b.Name+" "+b.Trigger)
+			}
+			slices.Sort(names)
+			want := []string{"mhbtest-app auto", "mhbtest-m auto", "mhbtest-m-copy auto", "mhbtest-shop auto", "mhbtest-shop-copy auto"}
+			if !slices.Equal(names, want) || a.Last.Done != len(want) || len(a.Last.Problems) != 0 {
+				t.Fatalf("day %d: %q, %+v", day, names, a.Last)
+			}
+		}
+		for _, name := range []string{"mhbtest-app", "mhbtest-shop-web-1", "mhbtest-shop-db-1"} {
+			if docker("inspect", "-f", "{{.State.Running}}", name) != "true" {
+				t.Errorf("%s does not run after the daily backup", name)
+			}
+		}
+	})
 	if left := docker("ps", "-aq", "--filter", "label="+backup.InternalLabel); left != "" {
 		t.Errorf("loaders left: %s", left)
 	}
+}
+
+// The daily run covers everything that runs, so the test hides all but its own
+// objects: nobody else's containers may be stopped.
+type onlyTestContainers struct{ backup.Docker }
+
+func (d onlyTestContainers) Containers(ctx context.Context) ([]dockerapi.Container, error) {
+	rows, err := d.Docker.Containers(ctx)
+	return slices.DeleteFunc(rows, func(c dockerapi.Container) bool { return !strings.HasPrefix(c.Name, "mhbtest") }), err
+}
+
+type onlyTestMachines struct{ backup.Machines }
+
+func (m onlyTestMachines) List(ctx context.Context) ([]engine.Workload, error) {
+	rows, err := m.Machines.List(ctx)
+	return slices.DeleteFunc(rows, func(w engine.Workload) bool { return !strings.HasPrefix(w.Name, "mhbtest") }), err
 }
 
 // normal drops what differs between two containers with the same settings:

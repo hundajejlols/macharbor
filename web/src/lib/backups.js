@@ -56,3 +56,18 @@ export function finishedNotice(before, now) {
   if (backup) return { kind: 'success', text: `Backed up ${name}` };
   return { kind: 'success', text: `Restored ${name}` + (now.action === 'copy' ? ` as “${now.result}”` : '') };
 }
+
+export const TRIGGER_LABEL = { auto: 'automatic', 'before-restore': 'made before a restore' };
+
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+// autoSummary says how the last daily run went; '' when there was none.
+export function autoSummary({ running, last }) {
+  if (running) return 'Running now';
+  if (!last) return '';
+  if (!last.finished) return 'interrupted, because MacHarbor was stopped';
+  if (last.canceled) return `canceled after ${count(last.done, 'backup')}`;
+  const problems = last.problems.length;
+  if (last.done === 0 && problems === 0) return 'nothing was running';
+  return `${last.done} backed up` + (problems ? `, ${count(problems, 'problem')}` : '');
+}

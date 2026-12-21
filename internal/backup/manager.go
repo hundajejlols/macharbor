@@ -102,6 +102,7 @@ type Status struct {
 	Error     string // why the folder cannot be used
 	FreeBytes int64
 	SameDisk  bool // as the Mac's own data
+	Auto      AutoStatus
 	Backups   []Manifest
 	Job       *Job
 }
@@ -117,6 +118,9 @@ type Manager struct {
 	closing  bool
 	journal  *journal // an interrupted job that Recover has to finish
 	jobs     sync.WaitGroup
+
+	autoRunning bool
+	autoProblem string // why a due run cannot start
 }
 
 // journal is kept on disk while a job has something to undo.
@@ -207,14 +211,15 @@ func (m *Manager) Status(context.Context) Status {
 		j.Notes = append([]string{}, j.Notes...)
 		s.Job = &j
 	}
+	s.Auto = m.autoStatusLocked()
 	return s
 }
 
-// Running reports whether a job is running.
+// Running reports whether a job or the daily run is under way.
 func (m *Manager) Running() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.runningLocked()
+	return m.runningLocked() || m.autoRunning
 }
 
 func (m *Manager) runningLocked() bool { return m.job != nil && m.job.State == JobRunning }
@@ -330,8 +335,10 @@ func (m *Manager) lastJob() *Job {
 	return m.job
 }
 
-// run does the work in the background and records how it ended.
-func (m *Manager) run(t *task, ctx context.Context, work func() (result string, err error)) {
+// run does the work in the background and records how it ended, also in the
+// returned channel.
+func (m *Manager) run(t *task, ctx context.Context, work func() (result string, err error)) <-chan Job {
+	ended := make(chan Job, 1)
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
@@ -353,6 +360,7 @@ func (m *Manager) run(t *task, ctx context.Context, work func() (result string, 
 			j.State, j.Error = JobFailed, userMessage(err)
 			slog.Error("backup job failed", "action", j.Action, "name", j.Name, "err", err)
 		}
+		ended <- *j
 		if m.closing && err != nil && t.j.Before != "" {
 			// Nobody can read the message any more; repeat it after the start.
 			_ = m.saveJournal(journal{Action: t.j.Action, Name: t.j.Name, Before: t.j.Before})
@@ -360,6 +368,7 @@ func (m *Manager) run(t *task, ctx context.Context, work func() (result string, 
 		}
 		m.clearJournal()
 	}()
+	return ended
 }
 
 func (t *task) step(s string) {

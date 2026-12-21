@@ -24,30 +24,40 @@ const cleanupTime = 2 * time.Minute
 // (paths from Plan). Settings, volumes and files changed inside the containers
 // are always part of it.
 func (m *Manager) StartBackup(ctx context.Context, id string, include []string) error {
+	_, err := m.startBackup(ctx, id, include, TriggerManual, 0)
+	return err
+}
+
+// startBackup starts a backup and returns where its end is reported. For an
+// automatic one, keep is how many of the object's automatic backups stay.
+func (m *Manager) startBackup(ctx context.Context, id string, include []string, trigger string, keep int) (<-chan Job, error) {
 	last := m.lastJob()
 	t, jobCtx, err := m.begin(Job{Action: "backup", CanCancel: true, Step: "Preparing"})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	tg, err := m.checkBackup(ctx, t, id, include)
+	tg, err := m.checkBackup(ctx, t, id, include, trigger == TriggerAuto)
 	if err != nil {
 		m.abandon(last)
-		return err
+		return nil, err
 	}
 	m.mu.Lock()
 	m.job.Name = tg.name
 	m.mu.Unlock()
 	t.j.Name = tg.name
 	t.block(tg.ids()...)
-	m.run(t, jobCtx, func() (string, error) {
-		man, err := t.backup(jobCtx, tg, backupOptions{include: include, trigger: TriggerManual})
+	return m.run(t, jobCtx, func() (string, error) {
+		man, err := t.backup(jobCtx, tg, backupOptions{include: include, trigger: trigger})
+		if err == nil && trigger == TriggerAuto {
+			t.prune(tg, keep)
+		}
 		return man.ID, err
-	})
-	return nil
+	}), nil
 }
 
-// checkBackup refuses what cannot work before anything is stopped.
-func (m *Manager) checkBackup(ctx context.Context, t *task, id string, include []string) (target, error) {
+// checkBackup refuses what cannot work before anything is stopped. An automatic
+// backup leaves some space free and does not count as the user's choice of folders.
+func (m *Manager) checkBackup(ctx context.Context, t *task, id string, include []string, auto bool) (target, error) {
 	tg, err := m.resolve(ctx, id)
 	if err != nil {
 		return tg, err
@@ -76,11 +86,15 @@ func (m *Manager) checkBackup(ctx context.Context, t *task, id string, include [
 		for _, p := range include {
 			need += sz.of[p].bytes
 		}
-		if len(choice) > 0 {
+		if len(choice) > 0 && !auto {
 			if err := m.saveChoice(tg.key(), choice); err != nil {
 				return tg, err
 			}
 		}
+	}
+	if free := freeBytes(t.folder); auto && need > free-autoReserve {
+		return tg, engine.Conflict(fmt.Sprintf("Not enough space in the backup folder: up to %s needed, %s free, of which %s must stay free.",
+			formatBytes(need), formatBytes(free), formatBytes(autoReserve)))
 	}
 	return tg, checkSpace(t.folder, need, "in the backup folder")
 }

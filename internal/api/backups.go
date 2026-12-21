@@ -17,6 +17,7 @@ type Backups interface {
 	StartBackup(ctx context.Context, id string, include []string) error
 	StartRestore(ctx context.Context, id, mode string) error
 	SetFolder(dir string) error
+	SetAuto(a backup.Auto) error
 	Delete(id string) error
 	Cancel() error
 	Blocks(id string) bool
@@ -55,19 +56,20 @@ type backupRow struct {
 }
 
 type backupList struct {
-	Folder    string      `json:"folder"`
-	Available bool        `json:"available"`
-	Error     string      `json:"error"`
-	FreeBytes int64       `json:"freeBytes"`
-	SameDisk  bool        `json:"sameDisk"`
-	Backups   []backupRow `json:"backups"`
-	Job       *backup.Job `json:"job"`
+	Folder    string            `json:"folder"`
+	Available bool              `json:"available"`
+	Error     string            `json:"error"`
+	FreeBytes int64             `json:"freeBytes"`
+	SameDisk  bool              `json:"sameDisk"`
+	Backups   []backupRow       `json:"backups"`
+	Job       *backup.Job       `json:"job"`
+	Auto      backup.AutoStatus `json:"auto"`
 }
 
 func (s *server) handleBackups(b Backups, w http.ResponseWriter, r *http.Request) {
 	st := b.Status(r.Context())
 	out := backupList{Folder: st.Folder, Available: st.Available, Error: st.Error, FreeBytes: st.FreeBytes, SameDisk: st.SameDisk,
-		Backups: []backupRow{}, Job: st.Job}
+		Backups: []backupRow{}, Job: st.Job, Auto: st.Auto}
 	for _, m := range st.Backups {
 		out.Backups = append(out.Backups, backupRow{ID: m.ID, Kind: m.Kind, Name: m.Name, Created: m.Created, Trigger: m.Trigger,
 			Bytes: m.Bytes, Skipped: append([]string{}, m.Skipped...)})
@@ -121,13 +123,24 @@ func (s *server) handleBackupRestore(b Backups, w http.ResponseWriter, r *http.R
 }
 
 func (s *server) handleBackupSettings(b Backups, w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Folder string `json:"folder"`
+	var req struct { // one of them
+		Folder *string      `json:"folder"`
+		Auto   *backup.Auto `json:"auto"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := b.SetFolder(req.Folder); err != nil {
+	if (req.Folder == nil) == (req.Auto == nil) {
+		writeErrMsg(w, http.StatusBadRequest, "Send either folder or auto")
+		return
+	}
+	var err error
+	if req.Folder != nil {
+		err = b.SetFolder(*req.Folder)
+	} else {
+		err = b.SetAuto(*req.Auto)
+	}
+	if err != nil {
 		writeError(w, err)
 		return
 	}

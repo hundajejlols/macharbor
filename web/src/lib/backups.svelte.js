@@ -20,7 +20,8 @@ let timer = 0;
 let seq = 0;
 let watching = false;
 
-export const jobRunning = () => backups.list?.job?.state === 'running';
+// The daily run has short breaks between its jobs.
+const busy = () => backups.list?.job?.state === 'running' || backups.list?.auto.running;
 
 function apply(list) {
   // No job yet counts as one that ended, so that the first job is noticed too.
@@ -47,12 +48,15 @@ export async function loadBackups() {
     backups.error = e.message;
     wait = RETRY_MS;
   }
-  if (watching && jobRunning()) timer = setTimeout(loadBackups, wait);
+  if (watching && busy()) timer = setTimeout(loadBackups, wait);
 }
 
-export async function setBackupFolder(folder) {
-  const list = await api.setBackupFolder(folder);
-  seq++; // an answer on its way is about the old folder
+export const setBackupFolder = (folder) => save(api.setBackupFolder(folder));
+export const setAutoBackup = (auto) => save(api.setAutoBackup(auto));
+
+async function save(request) {
+  const list = await request;
+  seq++; // an answer on its way is older than this one
   apply(list);
   loadBackups();
 }
