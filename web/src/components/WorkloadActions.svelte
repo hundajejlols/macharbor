@@ -1,5 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
+  import { canBackUp } from '../lib/backups.js';
+  import { openBackup } from '../lib/backups.svelte.js';
   import { ACTIONS, canRun, pending, runAction } from '../lib/workload-actions.svelte.js';
 
   let { workload, ondelete, labels = false } = $props();
@@ -21,6 +23,19 @@
       {#if labels}{ACTIONS[a].label}{/if}
     </button>
   {/each}
+  {#if canBackUp(workload)}
+    <button
+      class={labels ? 'btn' : 'icon-btn'}
+      type="button"
+      title="Back up now"
+      aria-label={labels ? undefined : `Back up ${workload.name}`}
+      disabled={!!busy}
+      onclick={() => openBackup(workload)}
+    >
+      <Icon name="archive" size={labels ? 14 : 16} />
+      {#if labels}Back up now{/if}
+    </button>
+  {/if}
   <button
     class={labels ? 'btn danger-outline' : 'icon-btn danger'}
     type="button"

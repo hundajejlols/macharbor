@@ -306,3 +306,13 @@ func TestRunErrorRedactsEnvValues(t *testing.T) {
 		t.Fatalf("cause lost: %v", err)
 	}
 }
+
+func TestListHidesInternalContainers(t *testing.T) {
+	f := execx.NewFake()
+	f.Set("docker --context orbstack ps -a --no-trunc --format {{json .}}", []byte(`{"ID":"a","Names":"macharbor-loader-1","State":"created","Labels":"macharbor.internal=true"}`+"\n"+`{"ID":"b","Names":"web","State":"exited","Labels":""}`), nil)
+	c := &Containers{R: f}
+	ws, err := c.List(context.Background())
+	if err != nil || len(ws) != 1 || ws[0].Name != "web" {
+		t.Errorf("%+v %v", ws, err)
+	}
+}

@@ -100,6 +100,38 @@ func (m *Machines) Remove(ctx context.Context, name string) error {
 	return err
 }
 
+// Export writes a machine to file; OrbStack pauses it meanwhile.
+func (m *Machines) Export(ctx context.Context, name, file string) error {
+	_, err := m.run(ctx, "export", name, file)
+	return err
+}
+
+// Import creates a stopped machine from an exported file.
+func (m *Machines) Import(ctx context.Context, file, name string) error {
+	_, err := m.run(ctx, "import", "-n", name, file)
+	return err
+}
+
+func (m *Machines) Rename(ctx context.Context, from, to string) error {
+	_, err := m.run(ctx, "rename", from, to)
+	return err
+}
+
+// Size returns the disk space a machine uses, or 0 when it is not known.
+func (m *Machines) Size(ctx context.Context, name string) int64 {
+	out, err := m.run(ctx, "info", name, "--format", "json")
+	if err != nil {
+		return 0
+	}
+	var info struct {
+		DiskSize int64 `json:"disk_size"`
+	}
+	if json.Unmarshal(out, &info) != nil {
+		return 0
+	}
+	return info.DiskSize
+}
+
 // Create makes a machine whose default user is user.
 func (m *Machines) Create(ctx context.Context, distro, name, user string) error {
 	_, err := m.run(ctx, "create", "-u", user, distro, name)

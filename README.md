@@ -20,6 +20,7 @@ open-source, Proxmox-style dashboard for macOS.
 [Comparison](#how-it-compares) ·
 [Security](#security) ·
 [Start at login](#start-at-login) ·
+[Backups](#backups) ·
 [Updating](#updating) ·
 [Console](#console) ·
 [FAQ](#faq) ·
@@ -40,9 +41,10 @@ open-source, Proxmox-style dashboard for macOS.
 | 🔁 **Manage** | Start, stop, restart and delete, with logs for containers. |
 | 📈 **Charts** | CPU, memory and network history for the Mac and for each workload, over the last hour, day or week, kept across restarts. |
 | 🖥️ **Console** | A terminal in the browser for the Mac itself (**Node → Shell**) and any running container or machine, behind its own login, plus `mhb enter` from the shell. |
+| 💾 **Backups** | Back up a container, a Compose project or a Linux machine with one click, with its data, and restore it as a copy or in place of the current one. |
 | 🔒 **Secure by default** | HTTPS, one administrator account, login rate limiting, and access from your local network only (Tailscale if you allow it). |
 
-**Planned:** full virtual machines (Tart, then QEMU),
+**Planned:** scheduled backups, full virtual machines (Tart, then QEMU),
 a "server mode" that tunes macOS for always-on use, and an installer.
 
 ## How it compares
@@ -51,13 +53,14 @@ Other projects also turn a Mac into a server. As of December 2026:
 
 | | MacHarbor | [Proxmacs](https://github.com/buldezir/proxmacs) | [Udon](https://udon.sh) |
 | --- | --- | --- | --- |
-| **Runs** | Containers, Compose projects and Linux machines, through OrbStack | Full Linux and macOS virtual machines, through Tart | Containers (Apple's container engine or OrbStack), Linux virtual machines, a catalog of apps |
-| **Macs** | Apple Silicon and Intel | Apple Silicon, macOS 26 or later | Apple Silicon, macOS 26 or later |
+| **Runs** | Containers, Compose projects and Linux machines, through OrbStack | Full Linux and macOS virtual machines, through Tart (QEMU on Linux) | Containers (Apple's container engine or OrbStack), Linux virtual machines, a catalog of apps |
+| **Macs** | Apple Silicon and Intel | Apple Silicon, macOS 26 or later, or a Mac that runs Linux | Apple Silicon, macOS 26 or later |
+| **Backups** | Containers, Compose projects and Linux machines, by hand, to a folder or drive | Virtual machines, by hand or on a schedule, to a drive, a network share or Proxmox Backup Server | See its site |
 | **Price** | Free, MIT license | Free, AGPL-3.0 license | Paid, one-time license after a free trial |
 
 - **Choose MacHarbor** for Docker containers, Compose projects and light Linux
   machines in one panel, or if your Mac has an Intel processor.
-- **Choose Proxmacs** for full virtual machines with scheduled backups.
+- **Choose Proxmacs** for full virtual machines with scheduled and offsite backups.
 - **Choose Udon** for an app catalog, file sharing or an AI assistant.
 
 ## Quick start
@@ -124,7 +127,7 @@ make build        # builds the panel and ./macharbor
 | `serve` flag | Default | Meaning |
 | --- | --- | --- |
 | `--listen` | `:8443` | Address and port to listen on. |
-| `--data-dir` | `~/Library/Application Support/MacHarbor` | Password hash, certificate, metric history and console logins. |
+| `--data-dir` | `~/Library/Application Support/MacHarbor` | Password hash, certificate, metric history, console logins and settings. |
 | `--allow-tailscale` | your choice in the setup, else off | Also accept connections from your Tailscale network. `--allow-tailscale=false` turns it off. |
 | `--console-idle` | `15m` | Close a console after this long without input or output (minimum `30s`). |
 | `--no-update-check` | off | Do not ask GitHub once a day whether a newer release exists. |
@@ -203,6 +206,47 @@ Automatic login leaves the Mac's own screen unlocked for anyone who can touch it
 that is the trade-off of an unattended home server. MacHarbor runs as a user
 agent, not a system daemon, because OrbStack only runs inside a logged-in user
 session.
+
+</details>
+
+## Backups
+
+**Back up now**, next to each container and machine, copies the object with its
+data into a folder of the Mac. A container of a Compose project backs up the
+whole project.
+
+- **What is copied:** the settings, the files changed inside the container, the
+  volumes, and the Mac folders you tick. Folders over 5 GB start unticked, so a
+  film library is not copied by accident; the choice is remembered. A Linux
+  machine is always copied whole.
+- **While it runs**, the container stops, so that its data is complete and
+  consistent, and starts again by itself.
+- **Node → Backups** lists the backups, and has **Restore** and **Delete**. It also
+  shows the folder, `~/MacHarbor Backups` at first. **Change** it to a folder on
+  an external drive: a backup on the same disk helps after a mistake, not when
+  the disk fails.
+- **Restore as a copy** makes a new object next to the current one and does not
+  start it. **Replace** puts the backup in place of the current object, after
+  backing up the current state.
+
+<details>
+<summary><b>What to know before you rely on it</b></summary>
+
+- Backups are not encrypted and contain the passwords in your apps' settings.
+  Only your Mac user can read the folder, but an external drive may not enforce
+  that.
+- Backups are made by hand for now.
+- A copy uses the same ports as the original, so the two cannot run at the same
+  time, and it does not start by itself after a reboot.
+- Containers started with `--rm` cannot be backed up, because stopping deletes
+  them. System paths and sockets, such as the Docker socket, are not copied.
+- A project's Compose file is copied, its `.env` file is not. The values it gave
+  to the containers are in the backup.
+- Console logins are not copied; a restored copy uses the panel account.
+- Images that can be downloaded again are not copied. An image built on this Mac
+  is.
+- Each backup is a folder of compressed `tar` files, so the data can also be unpacked
+  without MacHarbor.
 
 </details>
 
@@ -353,6 +397,7 @@ sends API calls to a running MacHarbor (`MACHARBOR_URL`, default
 | `cmd/macharbor` | The command line |
 | `internal/api` | HTTP API and console |
 | `internal/orbstack` | The OrbStack engine |
+| `internal/backup`, `internal/dockerapi` | Backups, and the client for OrbStack's Docker API |
 | `internal/auth`, `internal/metrics` | Sessions and metric history |
 | `internal/netx` | TLS and network access rules |
 | `web/` | The Svelte panel, embedded in the binary |

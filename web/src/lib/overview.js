@@ -1,6 +1,7 @@
 // NODE_TABS lists the sub-menu entries on the Node page.
 export const NODE_TABS = [
   { value: 'summary', label: 'Summary' },
+  { value: 'backups', label: 'Backups' },
   { value: 'shell', label: 'Shell' },
 ];
 

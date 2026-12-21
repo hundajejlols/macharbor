@@ -56,6 +56,10 @@ func (s *server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
 		writeErrMsg(w, http.StatusConflict, "The update check is turned off")
 		return
 	}
+	if s.opts.Backups != nil && s.opts.Backups.Running() {
+		writeErrMsg(w, http.StatusConflict, "A backup or restore is running. Restart when it has finished.")
+		return
+	}
 	if err := s.opts.Update.Restart(); err != nil {
 		writeUpdateError(w, err)
 		return

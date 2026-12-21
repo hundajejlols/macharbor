@@ -1,10 +1,12 @@
 <script>
+  import BackupDialog from './components/BackupDialog.svelte';
   import ConfirmDelete from './components/ConfirmDelete.svelte';
   import Notices from './components/Notices.svelte';
   import ResourceTree from './components/ResourceTree.svelte';
   import TopBar from './components/TopBar.svelte';
   import { dismissable } from './lib/dismiss.js';
   import { api, events } from './lib/api.js';
+  import { backups, closeBackup, unwatchBackups, watchBackups } from './lib/backups.svelte.js';
   import { refresh, reset, start } from './lib/live.svelte.js';
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
@@ -72,7 +74,11 @@
   $effect(() => {
     if (phase !== 'app') return;
     start();
-    return () => reset();
+    watchBackups();
+    return () => {
+      reset();
+      unwatchBackups();
+    };
   });
 
   function onlogin(name) {
@@ -203,6 +209,9 @@
   </div>
   {#if deleting}
     <ConfirmDelete workload={deleting} onclose={() => (deleting = null)} {ondeleted} />
+  {/if}
+  {#if backups.dialog}
+    <BackupDialog workload={backups.dialog} onclose={closeBackup} />
   {/if}
 {/if}
 <Notices />

@@ -48,6 +48,9 @@ func New(r execx.Runner, dockerBin, orbBin, composeDir string) *Provider {
 	}
 }
 
+// Machines gives access to the Linux machines, for backups.
+func (p *Provider) Machines() *Machines { return p.m }
+
 func (p *Provider) Name() string { return EngineName }
 
 func (p *Provider) Distros() []string { return append([]string(nil), distros...) }

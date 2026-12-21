@@ -211,3 +211,28 @@ describe('console login calls', () => {
     expect(JSON.parse(init.body)).toEqual({ panelPassword: 'q' });
   });
 });
+
+describe('backup calls', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('use the backup routes', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.backups();
+    await api.backupPlan('orbstack/container/abc');
+    await api.startBackup('orbstack/container/abc', ['/a b']);
+    await api.restoreBackup('20261221-100000-n8n', 'copy');
+    await api.deleteBackup('20261221-100000-n8n');
+    await api.cancelBackup();
+    await api.setBackupFolder('/Volumes/Backup');
+    expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url, init.body && JSON.parse(init.body)])).toEqual([
+      ['GET', '/api/backups', undefined],
+      ['GET', '/api/backups/plan?id=orbstack%2Fcontainer%2Fabc', undefined],
+      ['POST', '/api/backups', { id: 'orbstack/container/abc', include: ['/a b'] }],
+      ['POST', '/api/backups/20261221-100000-n8n/restore', { mode: 'copy' }],
+      ['DELETE', '/api/backups/20261221-100000-n8n', undefined],
+      ['POST', '/api/backups/cancel', undefined],
+      ['PUT', '/api/backups/settings', { folder: '/Volumes/Backup' }],
+    ]);
+  });
+});

@@ -85,6 +85,8 @@ type Options struct {
 	// Update reports and installs newer releases for /api/update; nil means
 	// the check is off (serve --no-update-check).
 	Update UpdateSource
+	// Backups serves /api/backups; nil means they are not available.
+	Backups Backups
 }
 
 const (
@@ -168,6 +170,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	mux := http.NewServeMux()
 	s.authRoutes(mux)
 	s.routes(mux)
+	s.backupRoutes(mux)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.HandleFunc("/", staticHandler(opts.Static))
 	return securityHeaders(s.requireAuth(mux))

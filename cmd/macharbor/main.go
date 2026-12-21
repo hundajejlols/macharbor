@@ -20,8 +20,10 @@ import (
 
 	"github.com/hundajejlols/macharbor/internal/api"
 	"github.com/hundajejlols/macharbor/internal/auth"
+	"github.com/hundajejlols/macharbor/internal/backup"
 	"github.com/hundajejlols/macharbor/internal/config"
 	"github.com/hundajejlols/macharbor/internal/consolelogin"
+	"github.com/hundajejlols/macharbor/internal/dockerapi"
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/hoststats"
@@ -211,6 +213,11 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	reg := engine.NewRegistry(prov)
 	reg.SetVMIDs(vmids)
+	backups, err := openBackups(cfg, prov)
+	if err != nil {
+		fmt.Fprintln(errw, "Error: backups:", err)
+		return 1
+	}
 	var hostBinDir string
 	resolvedExe, err := resolvedExecutable()
 	if err != nil {
@@ -263,6 +270,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		DataDir:       cfg.DataDir,
 		HostBinDir:    hostBinDir,
 		Update:        updateSource,
+		Backups:       backups,
 	}), netx.LocalPrefixes(), *allowTailscale)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
@@ -312,6 +320,12 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		defer func() { stopCheck(); <-checkDone }()
 	}
 
+	recoverCtx, stopRecover := context.WithCancel(ctx)
+	recoverDone := make(chan struct{})
+	go func() { defer close(recoverDone); backups.RunRecovery(recoverCtx, 10*time.Second) }()
+	// Closing cancels a running backup, which starts the stopped apps again.
+	defer func() { stopRecover(); <-recoverDone; backups.Close(backupCloseTimeout) }()
+
 	exitCode := 0
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ServeTLS(ln, "", "") }()
@@ -328,6 +342,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	// Cancelling the base context ends long-lived requests (SSE streams of
 	// open panel tabs), so Shutdown only waits for short in-flight requests.
 	cancelBase()
+	go backups.Close(backupCloseTimeout) // at the same time as the rest; waited for above
 	// Hijacked console connections are not tracked by Shutdown; they end
 	// with the base context, so wait for their cleanup here.
 	if !consoles.Wait(8 * time.Second) {
@@ -347,8 +362,27 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 
 const (
 	shutdownTimeout = 10 * time.Second
-	minConsoleIdle  = 30 * time.Second
+	// launchd kills a job 20 seconds after it asked it to stop.
+	backupCloseTimeout = 8 * time.Second
+	minConsoleIdle     = 30 * time.Second
 )
+
+// openBackups sets up backups through OrbStack's Docker socket.
+func openBackups(cfg config.Config, prov *orbstack.Provider) (*backup.Manager, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return backup.New(backup.Options{
+		Docker:        dockerapi.New(filepath.Join(home, ".orbstack", "run", "docker.sock")),
+		Machines:      prov.Machines(),
+		DataDir:       cfg.DataDir,
+		DefaultFolder: filepath.Join(home, "MacHarbor Backups"),
+		ComposeDir:    filepath.Join(cfg.DataDir, "compose"),
+		Home:          home,
+		Version:       version,
+	})
+}
 
 // serverCert returns the TLS certificate and the mDNS name of this Mac.
 func serverCert(ctx context.Context, dataDir string) (tls.Certificate, string, error) {

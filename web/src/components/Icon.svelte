@@ -17,6 +17,7 @@
     layers: 'M12 4 21 9l-9 5-9-5zM3 14l9 5 9-5',
     alert: 'M12 4 21.5 20h-19zM12 10v4.5M12 17.2v.3',
     external: 'M14 4.5h5.5V10M19.5 4.5 11 13M17 14v5.5H4.5V7H10',
+    archive: 'M3.5 4.5h17v4.5h-17zM5 9v10.5h14V9M9.5 13h5',
     server: 'M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01',
   };
   const filled = new Set(['play', 'stop']);

@@ -112,7 +112,7 @@ func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := s.provider(w, id)
-	if !ok {
+	if !ok || s.inBackup(w, id) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
@@ -140,7 +140,7 @@ func (s *server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	p, ok := s.provider(w, id)
-	if !ok {
+	if !ok || s.inBackup(w, id) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)

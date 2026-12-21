@@ -1,4 +1,5 @@
 <script>
+  import BackupsTab from '../components/BackupsTab.svelte';
   import Icon from '../components/Icon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import Terminal from '../components/Terminal.svelte';
@@ -18,7 +19,7 @@
   let query = $state('');
 
   // Sub-menu: local state, no routes. The shell is mounted on first visit and
-  // kept (hidden on Summary) until navigating away from the Node page.
+  // kept (hidden on the other tabs) until navigating away from the Node page.
   let tab = $state('summary');
   let shellOpened = $state(false);
   const uid = $props.id();
@@ -274,6 +275,8 @@
           </div>
         {/if}
       </Box>
+    {:else if tab === 'backups'}
+      <BackupsTab />
     {/if}
     {#if shellOpened}
       <div class="console-wrap" hidden={tab !== 'shell'}>

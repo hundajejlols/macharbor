@@ -6,6 +6,12 @@ things.
 
 ## [Unreleased]
 
+- **Backups:** **Back up now** at every container and Linux machine copies the
+  object with its data; for a Compose project, all of it. Folders over 5 GB start
+  unticked. **Node → Backups** lists the backups and restores them as a copy or in
+  place of the current object, whose state is backed up first. The folder is
+  `~/MacHarbor Backups` until you choose another one, for example on an external
+  drive.
 - **Setup on the first start:** `macharbor serve` without a password no longer
   exits. It opens a setup in the browser: your account, a check of OrbStack, who
   can reach the panel (home network, or also Tailscale), and start at login. The

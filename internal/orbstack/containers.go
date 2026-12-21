@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hundajejlols/macharbor/internal/backup"
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 )
@@ -100,6 +101,9 @@ func (c *Containers) List(ctx context.Context) ([]engine.Workload, error) {
 	running := false
 	for _, r := range rows {
 		labels := parseLabels(r.Labels)
+		if labels[backup.InternalLabel] == "true" {
+			continue
+		}
 		w := engine.Workload{
 			ID:             EngineName + "/" + string(engine.KindContainer) + "/" + r.ID,
 			Name:           r.Names,

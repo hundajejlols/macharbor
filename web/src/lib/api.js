@@ -106,6 +106,15 @@ export const api = {
   // running the old version until restartUpdate().
   startUpdate: (tag) => request('POST', '/api/update', { tag }),
   restartUpdate: () => request('POST', '/api/update/restart'),
+  // The backup folder, its backups and the running or last job.
+  backups: () => request('GET', '/api/backups'),
+  // What a backup of workload id would contain.
+  backupPlan: (id) => request('GET', `/api/backups/plan?id=${encodeURIComponent(id)}`),
+  startBackup: (id, include) => request('POST', '/api/backups', { id, include }),
+  restoreBackup: (backup, mode) => request('POST', `/api/backups/${encodeURIComponent(backup)}/restore`, { mode }),
+  deleteBackup: (backup) => request('DELETE', `/api/backups/${encodeURIComponent(backup)}`),
+  cancelBackup: () => request('POST', '/api/backups/cancel'),
+  setBackupFolder: (folder) => request('PUT', '/api/backups/settings', { folder }),
   // History of a target ("host" or a workload ID) over hour|day|week|month|year.
   metrics: (target, range, { signal } = {}) =>
     request('GET', `/api/metrics?target=${encodeURIComponent(target)}&range=${encodeURIComponent(range)}`, undefined, { signal }),

@@ -2,6 +2,7 @@ package orbstack
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
@@ -33,5 +34,29 @@ func TestMachinesList(t *testing.T) {
 	}
 	if w := find(ws, "weird"); w.State != engine.StateUnknown {
 		t.Errorf("weird: %+v", w)
+	}
+}
+
+func TestMachineExportImportRename(t *testing.T) {
+	f := execx.NewFake()
+	f.Set("orb export box /b/m.tar.zst", nil, nil)
+	f.Set("orb import -n box-copy /b/m.tar.zst", nil, nil)
+	f.Set("orb rename a b", nil, nil)
+	m := &Machines{R: f}
+	ctx := context.Background()
+	if err := errors.Join(m.Export(ctx, "box", "/b/m.tar.zst"), m.Import(ctx, "/b/m.tar.zst", "box-copy"), m.Rename(ctx, "a", "b")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestMachineSize(t *testing.T) {
+	f := execx.NewFake()
+	f.Set("orb info box --format json", []byte(`{"record":{"name":"box"},"disk_size":123}`), nil)
+	m := &Machines{R: f}
+	if n := m.Size(context.Background(), "box"); n != 123 {
+		t.Errorf("%d", n)
+	}
+	if n := m.Size(context.Background(), "gone"); n != 0 {
+		t.Errorf("unknown size = %d", n)
 	}
 }

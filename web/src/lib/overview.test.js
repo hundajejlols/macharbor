@@ -54,9 +54,10 @@ describe('engineStatus', () => {
 });
 
 describe('NODE_TABS', () => {
-  it('lists Summary then Shell', () => {
+  it('lists Summary, Backups and Shell', () => {
     expect(NODE_TABS).toEqual([
       { value: 'summary', label: 'Summary' },
+      { value: 'backups', label: 'Backups' },
       { value: 'shell', label: 'Shell' },
     ]);
   });
