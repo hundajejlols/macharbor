@@ -17,8 +17,9 @@
   import Detail from './routes/Detail.svelte';
   import Login from './routes/Login.svelte';
   import Overview from './routes/Overview.svelte';
+  import Setup from './routes/Setup.svelte';
 
-  let phase = $state('loading'); // loading | login | app
+  let phase = $state('loading'); // loading | setup | login | app
   let username = $state('');
   let version = $state('');
   let expired = $state(false);
@@ -38,8 +39,11 @@
       phase = 'app';
     } catch (e) {
       if (e.status === 401) phase = 'login';
+      else if (e.status === 409) phase = 'setup'; // no administrator yet
       else bootError = e.message;
     }
+    // A setup link opened again after the setup.
+    if (phase !== 'setup' && router.path === '/setup') navigate('/', { replace: true });
   }
   boot();
 
@@ -155,6 +159,8 @@
       <span class="spinner" aria-hidden="true"></span><span>Connecting to the server…</span>
     {/if}
   </div>
+{:else if phase === 'setup'}
+  <Setup onready={boot} />
 {:else if phase === 'login'}
   <Login {onlogin} {expired} />
 {:else}

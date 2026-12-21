@@ -135,7 +135,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	fs.SetOutput(errw)
 	fs.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for MacHarbor data")
 	fs.StringVar(&cfg.Listen, "listen", cfg.Listen, "address to listen on")
-	allowTailscale := fs.Bool("allow-tailscale", false, "allow panel access from Tailscale (default: LAN only)")
+	allowTailscale := fs.Bool("allow-tailscale", false, "allow panel access from Tailscale (default: the choice made in the setup, else LAN only)")
 	consoleIdle := fs.Duration("console-idle", 15*time.Minute, "close an idle console after this long")
 	noUpdateCheck := fs.Bool("no-update-check", false, "do not ask GitHub once a day whether a newer release exists")
 	if err := fs.Parse(args); err != nil {
@@ -158,9 +158,37 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		fmt.Fprintln(errw, "Error:", err)
 		return 1
 	}
+	settingsPath := filepath.Join(cfg.DataDir, "settings.json")
+	var tailscaleFlag *bool // nil: not given, so the setup's choice counts
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "allow-tailscale" {
+			tailscaleFlag = allowTailscale
+		}
+	})
 	if !store.Configured() {
-		fmt.Fprintln(errw, "Set a password first: macharbor admin set-password --user admin")
-		return 1
+		res, code := runSetup(ctx, cfg, setupParams{
+			settingsPath:  settingsPath,
+			tailscaleFlag: tailscaleFlag,
+			serveArgs:     args,
+		}, errw, onListen)
+		if res == nil {
+			return code
+		}
+		if res.Autostart && handOver(ctx, args, errw) {
+			return 0
+		}
+		if store, err = auth.OpenStore(filepath.Join(cfg.DataDir, "admin.json")); err != nil {
+			fmt.Fprintln(errw, "Error:", err)
+			return 1
+		}
+	}
+	if tailscaleFlag == nil {
+		settings, err := config.LoadSettings(settingsPath)
+		if err != nil {
+			fmt.Fprintln(errw, "Error:", err)
+			return 1
+		}
+		*allowTailscale = settings.AllowTailscale
 	}
 	logins, err := consolelogin.Open(filepath.Join(cfg.DataDir, "console-logins.json"))
 	if err != nil {
@@ -173,13 +201,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		return 1
 	}
 
-	hostname, _ := os.Hostname()
-	mdns := netx.MDNSName(hostname, func() (string, error) {
-		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		return netx.LocalHostName(lctx, execx.OSRunner{})
-	})
-	cert, err := netx.LoadOrCreateCert(filepath.Join(cfg.DataDir, "tls"), netx.CertHosts(mdns, hostname, interfaceIPs()))
+	cert, mdns, err := serverCert(ctx, cfg.DataDir)
 	if err != nil {
 		fmt.Fprintln(errw, "Certificate error:", err)
 		return 1
@@ -327,6 +349,18 @@ const (
 	shutdownTimeout = 10 * time.Second
 	minConsoleIdle  = 30 * time.Second
 )
+
+// serverCert returns the TLS certificate and the mDNS name of this Mac.
+func serverCert(ctx context.Context, dataDir string) (tls.Certificate, string, error) {
+	hostname, _ := os.Hostname()
+	mdns := netx.MDNSName(hostname, func() (string, error) {
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return netx.LocalHostName(lctx, execx.OSRunner{})
+	})
+	cert, err := netx.LoadOrCreateCert(filepath.Join(dataDir, "tls"), netx.CertHosts(mdns, hostname, interfaceIPs()))
+	return cert, mdns, err
+}
 
 // displayHost is the host shown in the startup URL: the mDNS name, or
 // localhost when none is known.

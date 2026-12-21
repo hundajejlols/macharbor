@@ -46,6 +46,12 @@ func TailscaleAddrs(ips []netip.Addr) []netip.Addr {
 	return out
 }
 
+// IsTailscalePeer reports whether remoteAddr ("ip:port") is a Tailscale peer.
+func IsTailscalePeer(remoteAddr string) bool {
+	ip, ok := parsePeer(remoteAddr)
+	return ok && isTailscale(ip)
+}
+
 func parsePeer(remoteAddr string) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {

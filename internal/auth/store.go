@@ -76,9 +76,8 @@ func (s *Store) Configured() bool {
 	return s.rec.Username != "" && s.rec.Hash != ""
 }
 
-// SetPassword stores a bcrypt hash for user, writing the file atomically
-// with mode 0600.
-func (s *Store) SetPassword(user, pass string) error {
+// CheckNew reports why user and pass cannot be stored as credentials.
+func CheckNew(user, pass string) error {
 	if user == "" {
 		return errors.New("username must not be empty")
 	}
@@ -87,6 +86,15 @@ func (s *Store) SetPassword(user, pass string) error {
 	}
 	if len(pass) > MaxPasswordBytes {
 		return fmt.Errorf("password must be at most %d bytes", MaxPasswordBytes)
+	}
+	return nil
+}
+
+// SetPassword stores a bcrypt hash for user, writing the file atomically
+// with mode 0600.
+func (s *Store) SetPassword(user, pass string) error {
+	if err := CheckNew(user, pass); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

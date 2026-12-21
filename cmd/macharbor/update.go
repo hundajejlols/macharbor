@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/hundajejlols/macharbor/internal/autostart"
 	"github.com/hundajejlols/macharbor/internal/update"
 )
 
@@ -26,7 +27,7 @@ import (
 // release exists.
 const exitUpdateAvailable = 10
 
-const agentLabel = "com.macharbor.serve"
+const agentLabel = autostart.Label
 
 // updateDeps is what `macharbor update` needs from the outside.
 type updateDeps struct {

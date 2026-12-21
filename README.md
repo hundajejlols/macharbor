@@ -77,24 +77,22 @@ shasum -a 256 -c SHA256SUMS --ignore-missing   # must print "OK"
 mv macharbor-darwin-arm64 macharbor && chmod +x macharbor
 ```
 
-**2. Set the administrator password.**
-
-```sh
-~/macharbor/macharbor admin set-password --user admin
-```
-
-**3. Start MacHarbor.**
+**2. Start MacHarbor.**
 
 ```sh
 ~/macharbor/macharbor serve
 ```
 
-Open **`https://<your-mac>.local:8443`** (or `https://localhost:8443` on the Mac
-itself) and log in as `admin`. The certificate is self-signed, so the browser
-warns once; accept it to continue.
+**3. Finish the setup in the browser.** It opens by itself on the first start
+and asks for a username and password, checks OrbStack, and lets you choose who
+can reach the panel and whether MacHarbor starts when you log in. For a Mac
+without a screen, open one of the links that the terminal prints on another
+computer. The certificate is self-signed, so the browser warns once; accept it
+to continue.
 
-To keep MacHarbor running in the background and start it when you log in, see
-[Start at login](#start-at-login).
+Later, open **`https://<your-mac>.local:8443`** (or `https://localhost:8443` on
+the Mac itself). To skip the setup, set the password in the terminal first:
+`~/macharbor/macharbor admin set-password --user admin`.
 
 <details>
 <summary><b>Downloaded with a browser instead?</b></summary>
@@ -127,7 +125,7 @@ make build        # builds the panel and ./macharbor
 | --- | --- | --- |
 | `--listen` | `:8443` | Address and port to listen on. |
 | `--data-dir` | `~/Library/Application Support/MacHarbor` | Password hash, certificate, metric history and console logins. |
-| `--allow-tailscale` | off | Also accept connections from your Tailscale network. |
+| `--allow-tailscale` | your choice in the setup, else off | Also accept connections from your Tailscale network. `--allow-tailscale=false` turns it off. |
 | `--console-idle` | `15m` | Close a console after this long without input or output (minimum `30s`). |
 | `--no-update-check` | off | Do not ask GitHub once a day whether a newer release exists. |
 
@@ -143,12 +141,14 @@ After changing the password, restart MacHarbor.
 > change your files. Use a strong password and do not share the account.
 
 - **Local network only.** MacHarbor accepts connections only from local-network
-  addresses, plus your tailnet with `--allow-tailscale`. Do not expose the port
+  addresses, plus your tailnet if you allow it. Do not expose the port
   to the internet.
 - **No public reverse proxy.** Behind a proxy or tunnel (Caddy, nginx,
   Cloudflare Tunnel, …) every request comes from the proxy's local address, so
   the network check no longer protects you. For remote access, use Tailscale or
   another VPN.
+- **The first setup needs a one-time code** from the terminal, so nobody else in
+  your network can claim a new server.
 - **Consoles have their own login**, and still need a logged-in panel session
   first.
 
@@ -156,10 +156,13 @@ Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Start at login
 
-Every release includes two scripts that install MacHarbor as a launchd user
-agent. It starts `macharbor serve` when you log in, and starts it again within
-10 seconds if it exits with an error (a crash, a port in use, no password set
-yet).
+The setup does this for you if you leave "Start MacHarbor when I log in to this
+Mac" on. It installs a launchd user agent, which starts `macharbor serve` when
+you log in, and starts it again within 10 seconds if it exits with an error (a
+crash, a port in use).
+
+To install it later, or to change its `serve` flags, use the scripts that come
+with every release:
 
 ```sh
 cd ~/macharbor
@@ -178,7 +181,7 @@ again replaces the installed agent. In a clone of the repository the scripts are
 | --- | --- |
 | Status | `launchctl print gui/$(id -u)/com.macharbor.serve` |
 | Restart (new password or binary) | `launchctl kickstart -k gui/$(id -u)/com.macharbor.serve` |
-| Remove | `sh ~/macharbor/macharbor-launchd-uninstall.sh` |
+| Remove | `sh ~/macharbor/macharbor-launchd-uninstall.sh` (download it as above) |
 | Log | `~/macharbor/macharbor.log` (not rotated) |
 
 A clean stop (`kill <pid>`) is not restarted: MacHarbor stays down until the next
@@ -323,9 +326,9 @@ awake and logged in, so a desktop Mac is the easier choice.
 
 ### Can I reach it away from home?
 
-Yes, over [Tailscale](https://tailscale.com) with `--allow-tailscale`, or through
-another VPN into your home network. Do not expose the panel to the internet; see
-[Security](#security).
+Yes, over [Tailscale](https://tailscale.com) if you allow it in the setup or with
+`--allow-tailscale`, or through another VPN into your home network. Do not expose
+the panel to the internet; see [Security](#security).
 
 ### Is it free?
 

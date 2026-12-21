@@ -4,6 +4,16 @@ All notable changes to MacHarbor are listed here. Versions follow
 [Semantic Versioning](https://semver.org); until 1.0, a minor version may break
 things.
 
+## [Unreleased]
+
+- **Setup on the first start:** `macharbor serve` without a password no longer
+  exits. It opens a setup in the browser: your account, a check of OrbStack, who
+  can reach the panel (home network, or also Tailscale), and start at login. The
+  terminal prints links with a one-time code, also for setting up a Mac without
+  a screen from another computer.
+- The choice about Tailscale is kept in `settings.json` in the data folder; the
+  `--allow-tailscale` flag, also as `--allow-tailscale=false`, wins over it.
+
 ## [0.2.0] - 2026-12-18
 
 MacHarbor can now update itself, but only when you say so. Versions 0.1.3 and

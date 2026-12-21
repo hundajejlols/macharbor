@@ -34,18 +34,6 @@ func TestServeRelativeDataDir(t *testing.T) {
 	}
 }
 
-func TestServeRequiresAdminPassword(t *testing.T) {
-	var errb bytes.Buffer
-	dir := t.TempDir()
-	code := runWith([]string{"serve", "--data-dir", dir, "--listen", "127.0.0.1:0"}, nil, &errb)
-	if code != 1 {
-		t.Fatal(code)
-	}
-	if !strings.Contains(errb.String(), "Set a password first: macharbor admin set-password --user admin") {
-		t.Fatal(errb.String())
-	}
-}
-
 // An open SSE stream (a panel tab) must not delay shutdown: the stop signal
 // cancels in-flight requests and serve exits 0 promptly.
 func TestServeShutsDownWithOpenEventStream(t *testing.T) {

@@ -24,8 +24,8 @@ export class ApiError extends Error {
 
 const SAFE = new Set(['GET', 'HEAD']);
 
-export async function request(method, path, body, { signal } = {}) {
-  const headers = { Accept: 'application/json, text/plain' };
+export async function request(method, path, body, { signal, headers: extra } = {}) {
+  const headers = { Accept: 'application/json, text/plain', ...extra };
   const init = { method, headers, credentials: 'same-origin', cache: 'no-store', signal };
   if (!SAFE.has(method)) headers['X-CSRF-Token'] = csrf;
   if (body !== undefined) {
@@ -65,6 +65,9 @@ export function workloadPath(id, action) {
   return `/api/workloads/${segs}` + (action ? `/${action}` : '');
 }
 
+// headerValue drops what fetch refuses in a header, e.g. from a mistyped code.
+const headerValue = (s) => String(s).replace(/[^\x20-\x7e]/g, '?');
+
 export const api = {
   async login(username, password) {
     const out = await request('POST', '/api/login', { username, password });
@@ -83,6 +86,9 @@ export const api = {
       setCsrf('');
     }
   },
+  // First-run setup; code is the one from the link in the terminal.
+  setup: (code) => request('GET', '/api/setup', undefined, { headers: { 'X-Setup-Code': headerValue(code) } }),
+  finishSetup: (code, choices) => request('POST', '/api/setup', choices, { headers: { 'X-Setup-Code': headerValue(code) } }),
   workloads: () => request('GET', '/api/workloads'),
   action: (id, action) => request('POST', workloadPath(id, action)),
   remove: (id) => request('DELETE', workloadPath(id)),
