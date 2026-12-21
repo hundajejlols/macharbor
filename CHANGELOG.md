@@ -6,6 +6,12 @@ things.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+Backups, and a setup in the browser on the first start. Coming from 0.2.0, use
+**Update** in the panel or run `macharbor update`; your account and settings stay
+as they are.
+
 - **Backups:** **Back up now** at every container and Linux machine copies the
   object with its data; for a Compose project, all of it. Folders over 5 GB start
   unticked. **Node → Backups** lists the backups and restores them as a copy or in
