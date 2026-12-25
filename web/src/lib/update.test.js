@@ -12,8 +12,7 @@ import {
   stepState,
   updatedTo,
   REFRESH_MS,
-  STEPS,
-} from './update.js';
+  STEPS, badgeShort, plainNotes } from './update.js';
 
 // memoryStorage stands in for sessionStorage.
 function memoryStorage() {
@@ -330,5 +329,27 @@ describe('createWatcher', () => {
     await pending;
     expect(seen.states).toEqual([]);
     expect(await step()).toBe(false);
+  });
+});
+
+describe('plainNotes', () => {
+  it('takes out headings, bold and links', () => {
+    expect(plainNotes('## Added\n\n- **Backups** of **all** apps, see [the page](https://example.com/a)\n')).toBe(
+      'Added\n\n- Backups of all apps, see the page (https://example.com/a)',
+    );
+  });
+  it('leaves other text alone', () => {
+    expect(plainNotes('run `a ** b` and 2 * 3 # not a heading <b>')).toBe('run `a ** b` and 2 * 3 # not a heading <b>');
+    expect(plainNotes(undefined)).toBe('');
+  });
+});
+
+describe('badgeShort', () => {
+  it('names the next step', () => {
+    const s = { enabled: true, available: true, current: 'v1.0.0', latest: 'v1.1.0', state: 'idle' };
+    expect(badgeShort(s)).toBe('Update');
+    expect(badgeShort({ ...s, state: 'restarting' })).toBe('Restarting…');
+    expect(badgeShort({ ...s, state: 'installed' })).toBe('Restart');
+    expect(badgeShort({ ...s, available: false })).toBe('');
   });
 });

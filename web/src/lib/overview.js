@@ -1,6 +1,6 @@
 // NODE_TABS lists the sub-menu entries on the Node page.
 export const NODE_TABS = [
-  { value: 'summary', label: 'Summary' },
+  { value: 'overview', label: 'Overview' },
   { value: 'backups', label: 'Backups' },
   { value: 'shell', label: 'Shell' },
 ];
@@ -27,8 +27,17 @@ export function engineName(engine) {
   return ENGINE_NAME[engine] || engine;
 }
 
-// engineStatus is the "Information" text for one engine.
-export function engineStatus(e) {
-  if (e.available) return 'running';
-  return e.reason ? `unavailable — ${e.reason}` : 'unavailable';
+// pickNodeTab turns ?tab= into a tab of this page.
+export function pickNodeTab(value) {
+  return NODE_TABS.some((t) => t.value === value) ? value : NODE_TABS[0].value;
+}
+
+// engineDown explains why there is no list of apps.
+export function engineDown(engines, hostname) {
+  const e = engines.find((x) => !x.available);
+  const title = e?.reason || `${engineName(e?.engine)} is unavailable`;
+  if (title === 'OrbStack is not running') {
+    return { title, text: `None of your apps works until it starts. Open OrbStack on ${hostname || 'this Mac'} and this list comes back by itself.` };
+  }
+  return { title, text: 'Your apps are shown here as soon as this is solved.' };
 }

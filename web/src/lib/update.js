@@ -15,6 +15,13 @@ export function badgeText(status) {
   return `⬆ ${latest} available`;
 }
 
+// badgeShort is badgeText for phones, where the version does not fit.
+export function badgeShort(status) {
+  if (!badgeText(status)) return '';
+  if (isInstalled(status)) return 'Restart';
+  return status.state === 'restarting' ? 'Restarting…' : 'Update';
+}
+
 // safeReleaseURL returns url only when it is a MacHarbor release page.
 export function safeReleaseURL(url) {
   return typeof url === 'string' && url.startsWith(RELEASE_PAGE_PREFIX) ? url : '';
@@ -184,4 +191,14 @@ export function createWatcher({
   }
 
   return { start, stop };
+}
+
+// plainNotes takes the Markdown signs out of the release notes, which are shown
+// as plain text.
+export function plainNotes(notes) {
+  return String(notes || '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '$1')
+    .replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)')
+    .trim();
 }

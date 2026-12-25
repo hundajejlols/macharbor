@@ -66,6 +66,14 @@
     padding: 0 0.7rem;
     font-size: 12.5px;
   }
+  @media (max-width: 720px) {
+    .actions {
+      justify-content: flex-start;
+    }
+    .actions :global(.btn) {
+      min-height: 44px;
+    }
+  }
   /* "Delete" stands apart and is red. */
   .danger-outline {
     margin-left: 6px;

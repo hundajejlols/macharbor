@@ -5,8 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"net"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/hundajejlols/macharbor/internal/backup"
 	"github.com/hundajejlols/macharbor/internal/engine"
@@ -22,6 +26,9 @@ const jsonFormat = "{{json .}}"
 type Containers struct {
 	R   execx.Runner
 	Bin string // docker binary, default "docker"
+
+	mu        sync.Mutex
+	published map[string][]string // container ID -> its port settings
 }
 
 type psRow struct {
@@ -126,10 +133,69 @@ func (c *Containers) List(ctx context.Context) ([]engine.Workload, error) {
 		}
 		ws = append(ws, w)
 	}
+	c.addStoppedPorts(ctx, ws)
 	if running {
 		c.mergeStats(ctx, ws)
 	}
 	return ws, nil
+}
+
+// addStoppedPorts fills in the published ports of containers that do not run:
+// docker ps reports none for them. Like the stats, they may stay unknown.
+func (c *Containers) addStoppedPorts(ctx context.Context, ws []engine.Workload) {
+	native := func(w engine.Workload) string { return w.ID[strings.LastIndex(w.ID, "/")+1:] }
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	known := make(map[string][]string, len(ws))
+	args := []string{"inspect", "--type", "container", "--format", "{{.Id}} {{json .HostConfig.PortBindings}}"}
+	flags := len(args)
+	for _, w := range ws {
+		id := native(w)
+		if ports, ok := c.published[id]; ok {
+			known[id] = ports // they never change; containers that are gone are dropped
+		} else if w.State == engine.StateStopped {
+			args = append(args, id)
+		}
+	}
+	if len(args) > flags {
+		// When a container is gone since ps, docker fails but prints the others.
+		out, _ := c.run(ctx, args...)
+		for _, line := range splitLines(out) {
+			id, bindings, _ := strings.Cut(string(line), " ")
+			if ports, err := parseBindings(bindings); err == nil {
+				known[id] = ports
+			}
+		}
+	}
+	c.published = known
+	for i := range ws {
+		if ws[i].State == engine.StateStopped {
+			ws[i].Ports = known[native(ws[i])]
+		}
+	}
+}
+
+// parseBindings turns the port settings of a container into the form docker ps
+// uses: "8080->80/tcp". Ports that docker picks at each start are left out.
+func parseBindings(s string) ([]string, error) {
+	var m map[string][]struct{ HostIp, HostPort string }
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, port := range slices.Sorted(maps.Keys(m)) {
+		for _, b := range m[port] {
+			if b.HostPort == "" || b.HostPort == "0" {
+				continue
+			}
+			host := b.HostPort
+			if b.HostIp != "" {
+				host = net.JoinHostPort(b.HostIp, b.HostPort)
+			}
+			out = append(out, host+"->"+port)
+		}
+	}
+	return out, nil
 }
 
 // ps returns every container (running or not) as reported by docker ps -a.

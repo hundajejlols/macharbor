@@ -91,6 +91,7 @@ export const api = {
   finishSetup: (code, choices) => request('POST', '/api/setup', choices, { headers: { 'X-Setup-Code': headerValue(code) } }),
   workloads: () => request('GET', '/api/workloads'),
   action: (id, action) => request('POST', workloadPath(id, action)),
+  projectAction: (name, action) => request('POST', `/api/projects/${encodeURIComponent(name)}/${action}`),
   remove: (id) => request('DELETE', workloadPath(id)),
   consoleLogin: (id) => request('GET', workloadPath(id, 'console-login')),
   setConsoleLogin: (id, { user, password, panelPassword }) =>

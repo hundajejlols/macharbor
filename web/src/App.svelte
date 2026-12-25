@@ -2,7 +2,7 @@
   import BackupDialog from './components/BackupDialog.svelte';
   import ConfirmDelete from './components/ConfirmDelete.svelte';
   import Notices from './components/Notices.svelte';
-  import ResourceTree from './components/ResourceTree.svelte';
+  import WorkloadList from './components/WorkloadList.svelte';
   import TopBar from './components/TopBar.svelte';
   import { dismissable } from './lib/dismiss.js';
   import { api, events } from './lib/api.js';
@@ -11,7 +11,7 @@
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
   import { forgetUpdate, panelIsStale, updatedTo } from './lib/update.js';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { link, navigate, router } from './lib/router.svelte.js';
   import CreateCompose from './routes/CreateCompose.svelte';
   import CreateContainer from './routes/CreateContainer.svelte';
@@ -19,6 +19,7 @@
   import Detail from './routes/Detail.svelte';
   import Login from './routes/Login.svelte';
   import Overview from './routes/Overview.svelte';
+  import Project from './routes/Project.svelte';
   import Setup from './routes/Setup.svelte';
 
   let phase = $state('loading'); // loading | setup | login | app
@@ -27,7 +28,7 @@
   let expired = $state(false);
   let deleting = $state(null);
   let bootError = $state('');
-  let treeOpen = $state(false); // object drawer, below 900 px only
+  let treeOpen = $state(false); // list of apps, below 900 px only
   let chromeH = $state(0); // height of the sticky top bars
   let treeToggle = null;
 
@@ -110,11 +111,12 @@
   }
 
   const titles = {
-    overview: 'Node',
+    overview: 'Overview',
     'create-container': 'New container',
     'create-compose': 'New Compose project',
     'create-machine': 'New Linux machine',
     detail: 'Details',
+    project: 'App',
     'not-found': 'Not found',
   };
   $effect(() => {
@@ -126,26 +128,29 @@
   // Navigating closes the drawer.
   $effect(() => {
     router.path;
-    treeOpen = false;
+    if (untrack(() => treeOpen)) leaveTree();
   });
 
   async function toggleTree(e) {
     treeToggle = e.currentTarget;
     treeOpen = !treeOpen;
-    // The opened drawer takes focus (its filter field).
+    // The opened drawer takes focus (its first link).
     if (treeOpen) {
       await tick();
-      document.getElementById('tree-filter')?.focus();
+      document.getElementById('list-first')?.focus();
     }
   }
 
-  // A tree link was activated: close the drawer. Re-picking the current page
-  // does not change the route, so the route effect alone would not close it;
-  // focus moves to the content instead of staying in the hidden drawer.
+  // A link of the list was activated: close the drawer. Re-picking the current
+  // page does not change the route, so the route effect alone would not close
+  // it; focus moves to the content instead of staying in the hidden drawer.
   function onpick(e) {
     // Only client-side routed clicks (link prevents the default); a modified
     // click opening a new tab leaves the drawer as it is.
-    if (!treeOpen || !e.defaultPrevented) return;
+    if (treeOpen && e.defaultPrevented) leaveTree();
+  }
+
+  function leaveTree() {
     treeOpen = false;
     document.getElementById('content')?.focus({ preventScroll: true });
   }
@@ -176,15 +181,15 @@
   </div>
   <div class="main" style="--chrome-h:{chromeH}px">
     {#if treeOpen}<div class="tree-backdrop" aria-hidden="true"></div>{/if}
-    <!-- Resource tree. Below 900 px it is a drawer. -->
+    <!-- The list of apps. Below 900 px it is a drawer. -->
     <aside
       class="tree"
       class:open={treeOpen}
       id="tree"
-      aria-label="Objects"
+      aria-label="Apps"
       use:dismissable={{ onclose: (e) => treeOpen && closeTree(e), ignore: () => [treeToggle] }}
     >
-      <ResourceTree {onpick} />
+      <WorkloadList {onpick} />
     </aside>
     <div id="content" tabindex="-1">
       {#key router.route.name + (router.route.params.id || '')}
@@ -192,6 +197,8 @@
           <Overview {ondelete} />
         {:else if router.route.name === 'detail'}
           <Detail id={router.route.params.id} {ondelete} />
+        {:else if router.route.name === 'project'}
+          <Project name={router.route.params.id} />
         {:else if router.route.name === 'create-container'}
           <CreateContainer />
         {:else if router.route.name === 'create-compose'}
@@ -200,8 +207,8 @@
           <CreateMachine />
         {:else}
           <main class="page">
-            <h1>Page not found</h1>
-            <p class="hint"><a href="/" use:link>Back to the node</a></p>
+            <div class="page-hd line"><h1>Page not found</h1></div>
+            <p><a href="/" use:link>Back to the overview</a></p>
           </main>
         {/if}
       {/key}
@@ -250,6 +257,7 @@
     display: grid;
     grid-template-columns: var(--tree-w) minmax(0, 1fr);
     align-items: start;
+    background: var(--surface);
   }
   .tree {
     position: sticky;
@@ -258,7 +266,7 @@
     overflow: auto;
     background: var(--surface);
     border-right: 1px solid var(--border);
-    padding: 6px 0;
+    padding: 8px 0;
   }
   .tree-backdrop {
     display: none;
@@ -273,7 +281,7 @@
       top: var(--chrome-h);
       bottom: 0;
       z-index: 15;
-      width: min(var(--tree-w), 85vw);
+      width: min(320px, 85vw);
       height: auto;
       box-shadow: var(--shadow-lg);
       transform: translateX(-100%);
@@ -285,6 +293,7 @@
     .tree.open {
       transform: none;
       visibility: visible;
+      transition: transform 0.15s ease-out; /* visible at once, so it can take focus */
     }
     .tree-backdrop {
       display: block;
@@ -295,7 +304,8 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .tree {
+    .tree,
+    .tree.open {
       transition: none;
     }
   }

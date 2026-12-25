@@ -215,3 +215,24 @@ const TIME_FMT = {
 export function timeLabel(t, range) {
   return new Date(t * 1000).toLocaleString('en-GB', TIME_FMT[range] || TIME_FMT.hour);
 }
+
+const NAME_H = 13;
+
+// lineNames places the names of the lines, right-aligned at the newest end:
+// above the line where there is room, else below it, and never on top of each
+// other. lines: [{ text, y }], y growing down; '' names are left out.
+export function lineNames(lines, { top, bottom }) {
+  const out = [];
+  for (const l of lines.filter((l) => l.text).sort((a, b) => a.y - b.y)) {
+    const above = l.y - 6;
+    const below = l.y + 14;
+    const last = out.at(-1)?.y ?? -Infinity;
+    const fits = above - NAME_H >= top - 4 && above - last >= NAME_H;
+    out.push({ text: l.text, y: Math.max(fits ? above : below, last + NAME_H) });
+  }
+  // Names pushed past the bottom move up together.
+  for (let i = out.length - 1, limit = bottom - 2; i >= 0; i--, limit = out[i + 1].y - NAME_H) {
+    out[i].y = Math.min(out[i].y, limit);
+  }
+  return out;
+}

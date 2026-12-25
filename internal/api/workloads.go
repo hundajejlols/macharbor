@@ -41,6 +41,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workloads/{id...}", s.handleGet)
 	mux.HandleFunc("PUT /api/workloads/{id...}", s.handlePut)
 	mux.HandleFunc("DELETE /api/workloads/{id...}", s.handleRemove)
+	mux.HandleFunc("POST /api/projects/{name}/{action}", s.handleProjectAction)
 	mux.HandleFunc("POST /api/containers", s.handleCreateContainer)
 	mux.HandleFunc("POST /api/compose", s.handleCreateCompose)
 	mux.HandleFunc("POST /api/machines", s.handleCreateMachine)

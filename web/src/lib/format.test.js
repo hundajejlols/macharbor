@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byteUnit, formatBytes, formatNet, formatPercent, formatPair, formatUptime, parsePorts, formatRate } from './format.js';
+import { byteUnit, formatBytes, formatPercent, formatPair, formatRunning, parsePorts, formatRate } from './format.js';
 
 describe('formatBytes', () => {
   it('uses binary units and a dot as the decimal separator', () => {
@@ -35,27 +35,18 @@ describe('formatPercent', () => {
   });
 });
 
-describe('formatNet', () => {
-  it('shows download and upload rates', () => {
-    expect(formatNet(1.2 * 1024 ** 2, 85 * 1024)).toBe('↓ 1.2 MB/s ↑ 85 KB/s');
+describe('formatRate', () => {
+  it('shows bytes per second', () => {
+    expect(formatRate(85 * 1024)).toBe('85 KB/s');
     expect(formatRate(0)).toBe('0 B/s');
-  });
-});
-
-describe('formatUptime', () => {
-  it('is short', () => {
-    expect(formatUptime(59)).toBe('< 1 min');
-    expect(formatUptime(12 * 60)).toBe('12 min');
-    expect(formatUptime(4 * 3600 + 12 * 60)).toBe('4 h 12 min');
-    expect(formatUptime(3 * 86400 + 4 * 3600 + 5)).toBe('3 d 4 h');
   });
 });
 
 describe('parsePorts', () => {
   it('extracts published host ports once (IPv4 and IPv6)', () => {
     expect(parsePorts(['0.0.0.0:8096->8096/tcp', ':::8096->8096/tcp', '7359/udp'])).toEqual([
-      { host: 8096, container: '8096/tcp', label: '8096 → 8096/tcp' },
-      { host: null, container: '7359/udp', label: '7359/udp' },
+      { host: 8096, container: '8096/tcp', udp: false, label: '8096 → 8096/tcp' },
+      { host: null, container: '7359/udp', udp: true, label: '7359/udp' },
     ]);
     expect(parsePorts(null)).toEqual([]);
   });
@@ -67,5 +58,16 @@ describe('byteUnit', () => {
     expect(byteUnit(1536)).toEqual({ div: 1024, name: 'KB' });
     expect(byteUnit(3 * 1024 ** 2)).toEqual({ div: 1024 ** 2, name: 'MB' });
     expect(byteUnit(NaN)).toEqual({ div: 1, name: 'B' });
+  });
+});
+
+describe('formatRunning', () => {
+  it('uses one plain unit', () => {
+    expect(formatRunning(12 * 86400 + 5000)).toBe('12 days');
+    expect(formatRunning(86400)).toBe('1 day');
+    expect(formatRunning(7300)).toBe('2 hours');
+    expect(formatRunning(61)).toBe('1 minute');
+    expect(formatRunning(5)).toBe('less than a minute');
+    expect(formatRunning(undefined)).toBe('');
   });
 });

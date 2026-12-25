@@ -95,6 +95,9 @@ func serveFile(w http.ResponseWriter, r *http.Request, root fs.FS, name string) 
 	} else {
 		w.Header().Set("Cache-Control", cacheRevalidate)
 	}
+	if path.Ext(name) == ".webmanifest" { // unknown to Go, and we send nosniff
+		w.Header().Set("Content-Type", "application/manifest+json")
+	}
 	// Embedded files have no modification time; ServeContent then skips
 	// Last-Modified, and no-cache makes the browser revalidate index.html.
 	http.ServeContent(w, r, name, time.Time{}, rs)

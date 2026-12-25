@@ -36,11 +36,11 @@ open-source, Proxmox-style dashboard for macOS.
 
 | | |
 | --- | --- |
-| 📊 **Overview** | CPU, memory, disk and network of the Mac, and every container, Compose project and Linux machine in one tree with persistent Proxmox-style numeric IDs (`100`, `101`, …), updated live. |
+| 📊 **Overview** | CPU, memory, disk and network of the Mac, and every container, Compose project and Linux machine with its port and state, in one list with persistent Proxmox-style numeric IDs (`100`, `101`, …), updated live. |
 | ➕ **Create** | Containers (image, ports, environment, volumes, restart policy), Compose projects (paste a `compose.yaml`) and OrbStack Linux machines. |
 | 🔁 **Manage** | Start, stop, restart and delete, with logs for containers. |
 | 📈 **Charts** | CPU, memory and network history for the Mac and for each workload, over the last hour, day or week, kept across restarts. |
-| 🖥️ **Console** | A terminal in the browser for the Mac itself (**Node → Shell**) and any running container or machine, behind its own login, plus `mhb enter` from the shell. |
+| 🖥️ **Console** | A terminal in the browser for the Mac itself (the **Shell** tab of the overview) and any running container or machine, behind its own login, plus `mhb enter` from the shell. |
 | 💾 **Backups** | Back up a container, a Compose project or a Linux machine with one click, with its data, and restore it as a copy or in place of the current one. By hand, or every day for everything that runs. |
 | 🔒 **Secure by default** | HTTPS, one administrator account, login rate limiting, and access from your local network only (Tailscale if you allow it). |
 
@@ -221,7 +221,7 @@ whole project.
   machine is always copied whole.
 - **While it runs**, the container stops, so that its data is complete and
   consistent, and starts again by itself.
-- **Node → Backups** lists the backups, and has **Restore** and **Delete**. It also
+- The **Backups** tab of the overview lists the backups, and has **Restore** and **Delete**. It also
   shows the folder, `~/MacHarbor Backups` at first. **Change** it to a folder on
   an external drive: a backup on the same disk helps after a mistake, not when
   the disk fails.
@@ -302,7 +302,7 @@ in the browser. Every console asks for a login before the shell starts:
 
 | Target | Login |
 | --- | --- |
-| The Mac itself (**Node → Shell**) | The panel account. |
+| The Mac itself (the **Shell** tab of the overview) | The panel account. |
 | Machine created in the panel | The machine's own Linux login, with the user and password from the create form. MacHarbor sets that password inside the machine and does not keep it. |
 | Container or Compose project created in the panel | A login prompt drawn by MacHarbor, with the user and password from the create form. Only a bcrypt hash is kept. The shell runs as the image's default user. |
 | Anything created outside MacHarbor | The panel account. |
@@ -321,7 +321,7 @@ mhb enter 101         # attach by numeric ID
 mhb enter <name>      # or by name
 ```
 
-Inside **Node → Shell**, `mhb` is automatically available on `PATH`. To use it
+Inside the **Shell** tab of the overview, `mhb` is automatically available on `PATH`. To use it
 from regular macOS Terminal or SSH sessions, create a symlink to `macharbor`:
 
 ```sh
@@ -361,7 +361,7 @@ Then create containers, Compose projects and Linux machines in the panel.
 
 Proxmox VE is an operating system of its own and does not run on macOS.
 MacHarbor brings a similar way of working to a Mac without replacing macOS: a
-resource tree with numeric IDs, live charts and consoles in the browser. It
+list of objects with numeric IDs, live charts and consoles in the browser. It
 manages containers and Linux machines, not full virtual machines yet; those are
 planned.
 

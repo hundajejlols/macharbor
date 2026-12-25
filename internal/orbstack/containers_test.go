@@ -131,7 +131,7 @@ func TestListSkipsStatsWhenNoneRunning(t *testing.T) {
 	if _, err := (&Containers{R: f, Bin: "docker"}).List(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Calls) != 1 {
+	if countCalls(f, statsCmd) != 0 {
 		t.Errorf("calls = %v", f.Calls)
 	}
 }

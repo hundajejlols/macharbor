@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { match } from './match.js';
+import { match, projectHref } from './match.js';
 
 describe('match', () => {
   it('resolves the panel routes', () => {
@@ -11,5 +11,13 @@ describe('match', () => {
     expect(match('/w/a/b/c%20d')).toEqual({ name: 'detail', params: { id: 'a/b/c d' } });
     expect(match('/nope')).toEqual({ name: 'not-found', params: {} });
     expect(match('/w/')).toEqual({ name: 'not-found', params: {} });
+  });
+});
+
+describe('project pages', () => {
+  it('have an address of their own', () => {
+    expect(match('/p/photos')).toEqual({ name: 'project', params: { id: 'photos' } });
+    expect(match(projectHref('a b/c'))).toEqual({ name: 'project', params: { id: 'a b/c' } });
+    for (const p of ['/p', '/p/', '/p/a/b', '/p/%zz']) expect(match(p).name).toBe('not-found');
   });
 });

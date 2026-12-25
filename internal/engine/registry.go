@@ -134,3 +134,13 @@ func (r *Registry) Creator() (Creator, bool) {
 	}
 	return nil, false
 }
+
+// Projects returns the first registered provider that controls Compose projects.
+func (r *Registry) Projects() (Projects, bool) {
+	for _, p := range r.providers {
+		if c, ok := p.(Projects); ok {
+			return c, true
+		}
+	}
+	return nil, false
+}

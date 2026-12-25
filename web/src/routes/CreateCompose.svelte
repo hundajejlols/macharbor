@@ -52,7 +52,7 @@
   }
 </script>
 
-<CreateShell title="New Compose project" tabs current="compose">
+<CreateShell title="New Compose project">
   <form class="form" onsubmit={submit} novalidate>
     <Box title="Compose project">
       <div class="body">

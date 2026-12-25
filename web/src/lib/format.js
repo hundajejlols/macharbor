@@ -62,23 +62,18 @@ export function formatRate(bps) {
   return valid(bps) ? `${formatBytes(bps)}/s` : DASH;
 }
 
-export function formatNet(rx, tx) {
-  return `↓ ${formatRate(rx)} ↑ ${formatRate(tx)}`;
-}
-
-export function formatUptime(sec) {
-  if (!valid(sec)) return DASH;
-  const d = Math.floor(sec / 86400);
-  const h = Math.floor((sec % 86400) / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  if (d > 0) return `${d} d ${h} h`;
-  if (h > 0) return `${h} h ${m} min`;
-  if (m > 0) return `${m} min`;
-  return '< 1 min';
+// formatRunning is the uptime in words: "12 days".
+export function formatRunning(sec) {
+  if (!valid(sec)) return '';
+  const say = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (sec >= 86400) return say(Math.floor(sec / 86400), 'day');
+  if (sec >= 3600) return say(Math.floor(sec / 3600), 'hour');
+  return sec >= 60 ? say(Math.floor(sec / 60), 'minute') : 'less than a minute';
 }
 
 // parsePorts turns docker-style port strings ("0.0.0.0:8096->8096/tcp",
-// "7359/udp") into unique entries; host is the published port or null.
+// "7359/udp") into unique entries; host is the published port or null. A UDP
+// port is never a web page.
 export function parsePorts(ports) {
   const out = [];
   const seen = new Set();
@@ -89,7 +84,7 @@ export function parsePorts(ports) {
     const key = `${host}|${container}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ host, container, label: host ? `${host} → ${container}` : container });
+    out.push({ host, container, udp: container.endsWith('/udp'), label: host ? `${host} → ${container}` : container });
   }
   return out;
 }

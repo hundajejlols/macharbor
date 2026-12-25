@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detailTabs, hasStats, kindTitle, pickTab, workloadHeading, workloadSample } from './detail.js';
+import { detailTabs, hasStats, pickTab, workloadSample } from './detail.js';
 
 describe('detailTabs', () => {
   it('offers Summary, Console and Logs for containers', () => {
@@ -62,28 +62,5 @@ describe('workloadSample', () => {
     // other states are not recorded
     expect(workloadSample({ kind: 'container', state: 'starting', hasStats: true, cpuPercent: 1, memBytes: 10 })).toBe(null);
     expect(workloadSample(undefined)).toBe(null);
-  });
-});
-
-describe('kindTitle', () => {
-  it('names the kind with a capital letter for the page header', () => {
-    expect(kindTitle('container')).toBe('Container');
-    expect(kindTitle('machine')).toBe('Linux machine');
-  });
-  it('falls back to Object', () => {
-    expect(kindTitle('other')).toBe('Object');
-    expect(kindTitle(undefined)).toBe('Object');
-  });
-});
-
-describe('workloadHeading', () => {
-  it('formats kind, vmid and name when vmid > 0', () => {
-    expect(workloadHeading({ kind: 'container', vmid: 101, name: 'nginx' })).toBe('Container 101 (nginx)');
-    expect(workloadHeading({ kind: 'machine', vmid: 102, name: 'ubuntu' })).toBe('Linux machine 102 (ubuntu)');
-  });
-
-  it('falls back to quoted name when vmid is 0 or omitted', () => {
-    expect(workloadHeading({ kind: 'container', vmid: 0, name: 'nginx' })).toBe('Container “nginx”');
-    expect(workloadHeading({ kind: 'container', name: 'nginx' })).toBe('Container “nginx”');
   });
 });

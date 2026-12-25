@@ -112,6 +112,16 @@ type Creator interface {
 	Distros() []string
 }
 
+// Projects is implemented by providers that control Compose projects as one.
+type Projects interface {
+	// ProjectContainers returns the workload IDs of a project's containers;
+	// ErrNotFound when there is no such project.
+	ProjectContainers(ctx context.Context, project string) ([]string, error)
+	StartProject(ctx context.Context, project string) error
+	StopProject(ctx context.Context, project string) error
+	RestartProject(ctx context.Context, project string) error
+}
+
 // PIDMarkerPrefix / PIDMarkerSuffix frame the guest PID a console command
 // prints before anything else (see ConsoleSpec.PIDMarker).
 const PIDMarkerPrefix = "\x1b]7777;"

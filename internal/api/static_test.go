@@ -133,3 +133,23 @@ func TestDefaultStaticIsEmbedded(t *testing.T) {
 		t.Fatalf("code %d", rec.Code)
 	}
 }
+
+// Browsers refuse a manifest of an unknown type because of nosniff, and Go
+// knows none for it.
+func TestIconFilesHaveATypeBrowsersAccept(t *testing.T) {
+	fs := staticFS()
+	for _, f := range []string{"site.webmanifest", "favicon.ico", "apple-touch-icon.png"} {
+		fs[f] = &fstest.MapFile{Data: []byte("{}")}
+	}
+	s := newTestServerOpts(t, engine.NewRegistry(&fake{}), func(o *Options) { o.Static = fs })
+	for path, want := range map[string]string{
+		"/site.webmanifest":     "application/manifest+json",
+		"/favicon.ico":          "image/x-icon",
+		"/favicon.svg":          "image/svg+xml",
+		"/apple-touch-icon.png": "image/png",
+	} {
+		if rec := s.get(path); rec.Code != 200 || rec.Header().Get("Content-Type") != want {
+			t.Errorf("%s: %d %q, want %q", path, rec.Code, rec.Header().Get("Content-Type"), want)
+		}
+	}
+}

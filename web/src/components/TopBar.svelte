@@ -1,17 +1,16 @@
 <script>
-  import { dismissable } from '../lib/dismiss.js';
+  import Icon from './Icon.svelte';
+  import Logo from './Logo.svelte';
+  import Menu from './Menu.svelte';
   import { live } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
   import { link } from '../lib/router.svelte.js';
   import { api } from '../lib/api.js';
-  import { badgeText, createWatcher, isInstalled, isRunning, loadStatus, panelIsStale, requestUpdate, REFRESH_MS } from '../lib/update.js';
+  import { badgeShort, badgeText, createWatcher, isInstalled, isRunning, loadStatus, panelIsStale, requestUpdate, REFRESH_MS } from '../lib/update.js';
   import UpdateDialog from './UpdateDialog.svelte';
 
   // treeOpen / ontoggletree drive the object drawer below 900 px.
   let { username, version = '', onlogout, treeOpen = false, ontoggletree } = $props();
-
-  let menuOpen = $state(false);
-  let menuButton = $state();
 
   // "New version available": read on mount and hourly; errors keep the last answer.
   let updateStatus = $state(null);
@@ -67,131 +66,83 @@
       throw e;
     }
   }
-
-  function closeMenu(e) {
-    menuOpen = false;
-    // Escape returns focus to the toggle; a click elsewhere keeps its target.
-    if (e?.type === 'keydown') menuButton?.focus();
-  }
-
-  function onmenufocusout(e) {
-    if (!e.currentTarget.contains(e.relatedTarget)) menuOpen = false;
-  }
 </script>
 
 <header class="top">
-  <a class="brand" href="/" use:link>
-    <span class="mark" aria-hidden="true"></span>
-    <span>MacHarbor</span>
-    {#if version}<span class="ver" title="MacHarbor {version}">{version.replace(/^v/, '')}</span>{/if}
-  </a>
+  <button class="icon-btn tree-toggle" type="button" aria-label="Show the list of apps" aria-expanded={treeOpen} aria-controls="tree" onclick={ontoggletree}><Icon name="menu" size={20} /></button>
+  <a class="brand" href="/" use:link><Logo />MacHarbor</a>
+  {#if version}<span class="ver num" title="MacHarbor {version}">{version.replace(/^v/, '')}</span>{/if}
   {#if updateBadge}
-    <button class="update-badge" type="button" onclick={() => (updateOpen = true)}>{updateBadge}</button>
+    <button class="update-badge" type="button" aria-label={updateBadge} onclick={() => (updateOpen = true)}><span class="long">{updateBadge}</span><span class="short" aria-hidden="true">{badgeShort(updateStatus)}</span></button>
   {/if}
   {#if updateOpen && updateBadge}
     <UpdateDialog status={updateStatus} late={updateLate} onupdate={startUpdate} onrestart={restartUpdate} onclose={() => (updateOpen = false)} />
   {/if}
-  {#if live.host}<span class="host" title="Host">{live.host.hostname}</span>{/if}
   {#if live.reconnecting}
     <span class="reconnect" role="status" title="Reconnecting…"><span class="spinner" aria-hidden="true"></span><span class="reconnect-text">Reconnecting…</span></span>
   {/if}
-
-  <button
-    class="btn tree-toggle"
-    type="button"
-    aria-expanded={treeOpen}
-    aria-controls="tree"
-    onclick={ontoggletree}
-  >☰ Objects</button>
-
-  <div class="sp"></div>
-
-  <nav class="actions" aria-label="Create">
-    <a class="btn btn-primary" href="/new/container" use:link>＋ Create container</a>
-    <a class="btn" href="/new/machine" use:link>＋ Linux machine</a>
-    <a class="btn" href="/new/compose" use:link>＋ Compose</a>
-  </nav>
-
-  <div class="menu" onfocusout={onmenufocusout}>
-    <button
-      class="btn"
-      type="button"
-      bind:this={menuButton}
-      aria-expanded={menuOpen}
-      aria-controls={menuOpen ? 'user-menu' : undefined}
-      title="Logged-in user"
-      onclick={() => (menuOpen = !menuOpen)}
-    >{username} ▾</button>
-    {#if menuOpen}
-      <div
-        class="menu-panel"
-        id="user-menu"
-        use:dismissable={{ onclose: closeMenu, ignore: () => [menuButton] }}
-      >
-        <button class="item" type="button" onclick={onlogout}>Log out</button>
-      </div>
-    {/if}
-  </div>
+  <span class="sp"></span>
+  <Menu class="btn who" label="Account: {username}">
+    {#snippet button()}<Icon name="user" /><span class="name">{username}</span>{/snippet}
+    <button type="button" onclick={onlogout}>Log out</button>
+  </Menu>
 </header>
 
 <style>
   .top {
-    min-height: var(--top-h);
-    padding: 0.35rem var(--sp-3);
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--sp-2) 14px;
+    gap: 8px;
+    height: var(--top-h);
+    padding: 0 16px;
     background: var(--top-bg);
     border-bottom: 1px solid var(--top-border);
   }
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: var(--sp-2);
+    gap: 8px;
+    min-height: 32px;
     color: var(--text);
-    font-weight: 700;
+    font-weight: 600;
     font-size: 15px;
   }
   .brand:hover {
     text-decoration: none;
   }
-  /* The version sits next to the name, like other server panels show it. */
   .ver {
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text-3);
-    font-weight: 400;
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
+    font-size: 12px;
   }
   .update-badge {
-    padding: 1px 8px;
+    min-height: 24px;
+    padding: 0 8px;
     border: 1px solid var(--accent);
-    border-radius: 999px;
+    border-radius: var(--radius);
     background: transparent;
-    color: var(--accent);
+    color: var(--link);
+    font: inherit;
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
   }
   .update-badge:hover {
     background: var(--accent);
     color: var(--accent-text);
   }
-  .mark {
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    background: linear-gradient(135deg, var(--brand), var(--brand-2));
-  }
-  .host {
-    color: var(--text-3);
-    font-size: 12px;
+  .short {
+    display: none;
   }
   .reconnect {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 8px;
     color: var(--warn);
     font-size: 12px;
     font-weight: 600;
@@ -199,53 +150,50 @@
   .sp {
     flex: 1;
   }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp-2);
+  .name {
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.4;
   }
   .tree-toggle {
     display: none;
   }
-  .menu {
-    position: relative;
-  }
-  .menu-panel {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 40;
-    min-width: 10rem;
-    padding: var(--sp-1) 0;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-lg);
-  }
-  .item {
-    display: block;
-    width: 100%;
-    padding: 0.4rem var(--sp-3);
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .item:hover {
-    background: var(--surface-hover);
-  }
   @media (max-width: 900px) {
-    .tree-toggle {
-      display: inline-flex;
+    .top {
+      padding-right: 4px;
     }
-  }
-  @media (max-width: 640px) {
-    .host {
+    .tree-toggle {
+      display: inline-grid;
+      width: 44px;
+      height: 44px;
+      margin-left: -12px;
+    }
+    .top :global(.who) {
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border-color: transparent;
+    }
+    .name {
       display: none;
     }
-    /* Phones: spinner only; the text stays for screen readers. */
+  }
+  /* Phones: one row, also with the update button. */
+  @media (max-width: 480px) {
+    .long {
+      display: none;
+    }
+    .short {
+      display: inline;
+    }
+    .update-badge {
+      min-height: 32px;
+    }
+    .ver {
+      max-width: 5rem;
+    }
+    /* The spinner only; the text stays for screen readers. */
     .reconnect-text {
       position: absolute;
       width: 1px;
@@ -253,10 +201,6 @@
       overflow: hidden;
       clip: rect(0 0 0 0);
       white-space: nowrap;
-    }
-    .actions {
-      order: 3;
-      width: 100%;
     }
   }
 </style>

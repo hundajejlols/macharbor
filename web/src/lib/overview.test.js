@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NODE_TABS, barPercent, engineName, engineStatus, overviewEmptyState } from './overview.js';
+import { NODE_TABS, barPercent, engineDown, engineName, overviewEmptyState, pickNodeTab } from './overview.js';
 
 describe('overviewEmptyState', () => {
   const up = { engine: 'orbstack', available: true };
@@ -43,20 +43,28 @@ describe('engineName', () => {
   });
 });
 
-describe('engineStatus', () => {
-  it('says "running" for an available engine', () => {
-    expect(engineStatus({ engine: 'orbstack', available: true })).toBe('running');
+describe('engineDown', () => {
+  it('says what to do when OrbStack is off, and the reason otherwise', () => {
+    const off = engineDown([{ engine: 'orbstack', available: false, reason: 'OrbStack is not running' }], 'mini');
+    expect(off.title).toBe('OrbStack is not running');
+    expect(off.text).toContain('Open OrbStack on mini');
+    const other = engineDown([{ engine: 'orbstack', available: false, reason: 'Could not fetch the list: boom' }]);
+    expect(other.title).toBe('Could not fetch the list: boom');
+    expect(other.text).not.toContain('Open OrbStack');
+    expect(engineDown([{ engine: 'orbstack', available: false }]).title).toBe('OrbStack is unavailable');
   });
-  it('gives the reason for an unavailable engine', () => {
-    expect(engineStatus({ engine: 'orbstack', available: false, reason: 'OrbStack is not running' })).toBe('unavailable — OrbStack is not running');
-    expect(engineStatus({ engine: 'orbstack', available: false })).toBe('unavailable');
+});
+
+describe('pickNodeTab', () => {
+  it('falls back to the overview', () => {
+    expect(['backups', 'shell', '', 'nope'].map(pickNodeTab)).toEqual(['backups', 'shell', 'overview', 'overview']);
   });
 });
 
 describe('NODE_TABS', () => {
-  it('lists Summary, Backups and Shell', () => {
+  it('lists Overview, Backups and Shell', () => {
     expect(NODE_TABS).toEqual([
-      { value: 'summary', label: 'Summary' },
+      { value: 'overview', label: 'Overview' },
       { value: 'backups', label: 'Backups' },
       { value: 'shell', label: 'Shell' },
     ]);

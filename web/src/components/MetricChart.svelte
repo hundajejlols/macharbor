@@ -16,24 +16,21 @@
 </script>
 
 <script>
-  // A metric history chart in a panel box: inline SVG with a grid, Y-axis
-  // labels and time labels; one line (optionally filled) per series.
-  // range/kind are bindable so one set of controls can drive several charts.
+  // A metric history chart: inline SVG with a grid, Y-axis labels and time
+  // labels; one line (optionally filled) per series, named next to the line.
   // sample: the newest live values (from SSE); appended in the hour view.
   // cadence: how often the server records the target (seconds); short
   // gaps it leaves between buckets are bridged instead of breaking the line.
   import { untrack } from 'svelte';
-  import Box from './Box.svelte';
-  import { KINDS, RANGES, appendSample, axisTicks, chartPaths, formatValue, gapBuckets, lastValue, niceMax, seriesFilled, seriesMax, seriesStroke, timeLabel } from '../lib/chart.js';
+  import { KINDS, RANGES, appendSample, axisTicks, chartPaths, lineNames, formatValue, gapBuckets, lastValue, niceMax, seriesFilled, seriesMax, seriesStroke, timeLabel } from '../lib/chart.js';
 
   let {
     title,
     target = 'host',
-    series, // [{ field, label, color, fill, dash }]
+    series, // [{ field, label, color, fill, dash, name }]; name: text at the line
     unit, // '%' | 'GB' | 'B/s'
-    range = $bindable('hour'),
-    kind = $bindable('avg'),
-    controls = false,
+    range = 'hour',
+    kind = 'avg',
     sample = null,
     cadence = 10,
   } = $props();
@@ -129,29 +126,18 @@
       series.map((s, i) => `${s.label} ${formatValue(latest[i], unit)}`).join(', '),
   );
 
-  const uid = $props.id();
+  const names = $derived(
+    lineNames(
+      series.map((s, i) => ({ text: s.name && latest[i] !== null ? s.name(formatValue(latest[i], unit)) : '', y: y(latest[i] ?? 0) })),
+      { top: PAD.t, bottom: PAD.t + plotH },
+    ),
+  );
+
   const y = (v) => PAD.t + plotH - (v / max) * plotH;
 </script>
 
-<Box {title}>
-  {#snippet aside()}
-    <ul class="legend" aria-label="Legend">
-      {#each series as s (s.field)}
-        <li><i class:dash={!!seriesStroke(s)} style:--swatch={s.color} aria-hidden="true"></i>{s.label}</li>
-      {/each}
-    </ul>
-    {#if controls}
-      <label class="sr-only" for="{uid}-range">Chart range</label>
-      <select id="{uid}-range" class="input pick" bind:value={range}>
-        {#each RANGES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
-      </select>
-      <label class="sr-only" for="{uid}-kind">Chart values</label>
-      <select id="{uid}-kind" class="input pick" bind:value={kind}>
-        {#each KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
-      </select>
-    {/if}
-  {/snippet}
-
+<section>
+  <h3>{title}</h3>
   <div class="plot" bind:clientWidth={width}>
     {#if loading && !data}
       <p class="state" role="status">Loading…</p>
@@ -176,44 +162,25 @@
             {/each}
           {/each}
         </g>
+        {#each names as n (n.text)}
+          <text class="ax name" x={PAD.l + plotW} y={n.y} text-anchor="end">{n.text}</text>
+        {/each}
       </svg>
     {/if}
   </div>
   {#if error && data}
     <p class="err small" role="status">Could not refresh: {error}</p>
   {/if}
-</Box>
+</section>
 
 <style>
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: 11.5px;
-    color: var(--text-3);
+  section {
+    min-width: 0;
   }
-  .legend i {
-    display: inline-block;
-    width: 12px;
-    height: 3px;
-    margin-right: 4px;
-    vertical-align: middle;
-    background: var(--swatch);
-  }
-  /* Dashed series: a dashed swatch, like the line. */
-  .legend i.dash {
-    height: 0;
-    background: none;
-    border-top: 2px dashed var(--swatch);
-  }
-  .pick {
-    width: auto;
-    min-height: 1.7rem;
-    padding: 0.15rem 0.4rem;
-    font-size: 12px;
+  h3 {
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 600;
   }
   .plot {
     height: 150px;
@@ -227,8 +194,11 @@
     stroke-width: 1;
   }
   .ax {
-    font-size: 10px;
+    font-size: 11px;
     fill: var(--text-3);
+  }
+  .name {
+    fill: var(--text-2);
   }
   .line {
     fill: none;
@@ -245,7 +215,7 @@
     height: 100%;
     margin: 0;
     color: var(--text-3);
-    font-size: 12.5px;
+    font-size: 13px;
     text-align: center;
   }
   .err {

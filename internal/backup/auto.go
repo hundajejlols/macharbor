@@ -42,9 +42,17 @@ type AutoRun struct {
 // AutoProblem is an object that was not backed up, or something to know about
 // one that was.
 type AutoProblem struct {
-	Name  string `json:"name"`
-	Error string `json:"error"`
+	Kind    string `json:"kind"` // as in Plan; "" when not known
+	Name    string `json:"name"`
+	Error   string `json:"error"`
+	Outcome string `json:"outcome"` // "" in runs saved by 0.3.0
 }
+
+// Outcomes of an object with a problem.
+const (
+	OutcomeMissed   = "missed"   // not backed up
+	OutcomeBackedUp = "backedUp" // backed up, with a remark
+)
 
 // AutoStatus is what the Backups page shows about the daily run.
 type AutoStatus struct {
@@ -163,7 +171,7 @@ func (m *Manager) tick(ctx context.Context) {
 	}()
 	slog.Info("daily backup started", "objects", len(ids))
 	for _, id := range ids {
-		job, ok := m.autoBackup(ctx, id, a.Keep)
+		kind, job, ok := m.autoBackup(ctx, id, a.Keep)
 		if ctx.Err() != nil || m.isClosing() {
 			return // interrupted: the run stays without an end
 		}
@@ -172,10 +180,10 @@ func (m *Manager) tick(ctx context.Context) {
 		case job.State == JobDone:
 			run.Done++
 			for _, n := range job.Notes {
-				run.Problems = append(run.Problems, AutoProblem{Name: job.Name, Error: n})
+				run.Problems = append(run.Problems, AutoProblem{Kind: kind, Name: job.Name, Error: n, Outcome: OutcomeBackedUp})
 			}
 		case job.State == JobFailed:
-			run.Problems = append(run.Problems, AutoProblem{Name: job.Name, Error: job.Error})
+			run.Problems = append(run.Problems, AutoProblem{Kind: kind, Name: job.Name, Error: job.Error, Outcome: OutcomeMissed})
 		default:
 			run.Canceled = true
 		}
@@ -237,18 +245,18 @@ func (m *Manager) runningObjects(ctx context.Context) ([]string, error) {
 
 // autoBackup backs up one object and waits for the end. ok is false when there
 // is nothing to report: the object is gone, or stopping would delete it.
-func (m *Manager) autoBackup(ctx context.Context, id string, keep int) (job Job, ok bool) {
+func (m *Manager) autoBackup(ctx context.Context, id string, keep int) (kind string, job Job, ok bool) {
 	plan, err := m.Plan(ctx, id)
 	if errors.Is(err, engine.ErrNotFound) || errors.As(err, new(oneShot)) {
-		return Job{}, false
+		return "", Job{}, false
 	}
-	failed := func(err error) (Job, bool) {
+	failed := func(err error) (string, Job, bool) {
 		name := plan.Name
 		if name == "" {
 			name = id
 		}
 		slog.Error("daily backup", "name", name, "err", err)
-		return Job{Name: name, State: JobFailed, Error: userMessage(err)}, true
+		return plan.Kind, Job{Name: name, State: JobFailed, Error: userMessage(err)}, true
 	}
 	if err != nil {
 		return failed(err)
@@ -264,7 +272,7 @@ func (m *Manager) autoBackup(ctx context.Context, id string, keep int) (job Job,
 		if errors.Is(err, errBusy) { // the user's own job goes first
 			select {
 			case <-ctx.Done():
-				return Job{}, false
+				return plan.Kind, Job{}, false
 			case <-time.After(time.Second):
 				continue
 			}
@@ -278,7 +286,7 @@ func (m *Manager) autoBackup(ctx context.Context, id string, keep int) (job Job,
 			_ = m.Cancel()
 			job = <-ended
 		}
-		return job, true
+		return plan.Kind, job, true
 	}
 }
 

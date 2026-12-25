@@ -1,5 +1,5 @@
 <script>
-  // Node → Backups: the folder, the running or last job, and the backups.
+  // The Backups tab: the folder, the running or last job, and the backups.
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { BACKUP_KIND, TRIGGER_LABEL } from '../lib/backups.js';

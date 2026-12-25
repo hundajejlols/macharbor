@@ -3,7 +3,7 @@
   // then the Restart button. The release notes are shown as plain text, never as
   // HTML. onupdate starts the install and onrestart the restart; late means the
   // server did not come back.
-  import { isInstalled, isRunning, safeReleaseURL, stepState, STEPS } from '../lib/update.js';
+  import { isInstalled, isRunning, plainNotes, safeReleaseURL, stepState, STEPS } from '../lib/update.js';
 
   let { status, late = false, onupdate, onrestart, onclose } = $props();
   let dialog;
@@ -45,7 +45,7 @@
   </div>
   <div class="bd">
     <p class="desc">You are running {current}.</p>
-    {#if status.notes}<pre class="notes">{status.notes}</pre>{/if}
+    {#if status.notes}<pre class="notes">{plainNotes(status.notes)}</pre>{/if}
     {#if brew}
       <p class="desc">Installed with Homebrew: run <code>brew upgrade hundajejlols/macharbor/macharbor</code>.</p>
     {/if}

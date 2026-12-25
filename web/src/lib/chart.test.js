@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendSample, axisTicks, chartPaths, formatValue, gapBuckets, lastValue, niceMax, seriesFilled, seriesMax, seriesStroke, timeLabel } from './chart.js';
+import { appendSample, axisTicks, chartPaths, formatValue, gapBuckets, lastValue, niceMax, seriesFilled, seriesMax, seriesStroke, timeLabel, lineNames } from './chart.js';
 
 const GB = 1024 ** 3;
 const KB = 1024;
@@ -259,5 +259,24 @@ describe('timeLabel', () => {
     expect(timeLabel(t, 'week')).toMatch(/^\d{1,2} Dec$/);
     expect(timeLabel(t, 'month')).toMatch(/^\d{1,2} Dec$/);
     expect(timeLabel(t, 'year')).toMatch(/^Dec 2026$/);
+  });
+});
+
+describe('lineNames', () => {
+  const box = { top: 6, bottom: 130 };
+  const ys = (...lines) => lineNames(lines.map((y, i) => ({ text: 'n' + i, y })), box).map((n) => n.y);
+  it('puts a name above its line, or below one at the top', () => {
+    expect(ys(80)).toEqual([74]);
+    expect(ys(6)).toEqual([20]);
+  });
+  it('keeps names apart', () => {
+    for (const lines of [[80, 82], [6, 8], [129, 130], [6, 20], [130, 130]]) {
+      const [a, b] = ys(...lines);
+      expect(Math.abs(a - b)).toBeGreaterThanOrEqual(13);
+      expect(Math.max(a, b)).toBeLessThanOrEqual(130);
+    }
+  });
+  it('leaves lines without a name out', () => {
+    expect(lineNames([{ text: '', y: 50 }], box)).toEqual([]);
   });
 });

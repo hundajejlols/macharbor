@@ -18,7 +18,18 @@ export function match(pathname) {
       // malformed escape
     }
   }
+  if (/^\/p\/[^/]+$/.test(p)) {
+    try {
+      return { name: 'project', params: { id: decodeURIComponent(p.slice(3)) } };
+    } catch {
+      // malformed escape
+    }
+  }
   return { name: 'not-found', params: {} };
+}
+
+export function projectHref(name) {
+  return '/p/' + encodeURIComponent(name);
 }
 
 export function detailHref(id) {

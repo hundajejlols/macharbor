@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -168,6 +169,9 @@ func TestAutoGoesOnAfterAFailure(t *testing.T) {
 	if got := e.names(TriggerAuto); !slices.Equal(got, []string{"bad", "good"}) {
 		t.Errorf("the last good backup must stay: %q", got)
 	}
+	if p := l.Problems[0]; p.Outcome != OutcomeMissed || p.Kind != "container" {
+		t.Errorf("%+v, want a missed container", p)
+	}
 	if !e.d.find(bad).running {
 		t.Error("the app was left stopped")
 	}
@@ -291,5 +295,22 @@ func TestSetAutoRefusesNonsense(t *testing.T) {
 		if err := e.m.SetAuto(a); !errors.As(err, &bad) {
 			t.Errorf("%+v: %v", a, err)
 		}
+	}
+}
+
+// A remark about a good backup must not look like a missing one.
+func TestAutoTellsARemarkFromAMissedBackup(t *testing.T) {
+	e := autoEnv(t, 7)
+	e.d.add(spec{name: "shop-web-1", image: "web:1", running: true, labels: map[string]string{
+		composeProject: "shop", composeFiles: filepath.Join(t.TempDir(), "gone.yaml"),
+	}})
+	e.at(2, 3)
+	e.m.tick(context.Background())
+	l := e.auto().Last
+	if l.Done != 1 || len(l.Problems) != 1 {
+		t.Fatalf("%+v", l)
+	}
+	if p := l.Problems[0]; p.Outcome != OutcomeBackedUp || p.Kind != "compose" || p.Name != "shop" {
+		t.Errorf("%+v", p)
 	}
 }

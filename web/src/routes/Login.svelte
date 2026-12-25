@@ -1,4 +1,5 @@
 <script>
+  import Logo from '../components/Logo.svelte';
   import { api } from '../lib/api.js';
   import { updatedTo } from '../lib/update.js';
 
@@ -30,7 +31,7 @@
 <main class="wrap">
   <form class="box" onsubmit={submit} aria-labelledby="login-title">
     <div class="hd">
-      <span class="mark" aria-hidden="true"></span>
+      <Logo size={32} />
       <h1 id="login-title">MacHarbor</h1>
     </div>
     <div class="bd">
@@ -73,33 +74,21 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow);
   }
   .hd {
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    padding: 8px 12px;
-    background: var(--box-head);
-    border-bottom: 1px solid var(--box-head-border);
-    border-radius: var(--radius) var(--radius) 0 0;
-  }
-  .mark {
-    flex: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    background: linear-gradient(135deg, var(--brand), var(--brand-2));
+    padding: 24px 24px 0;
   }
   h1 {
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: 0;
+    font-size: 20px;
+    font-weight: 600;
   }
   .bd {
     display: grid;
     gap: var(--sp-3);
-    padding: 14px 12px 12px;
+    padding: 16px 24px 24px;
   }
   .sub {
     color: var(--text-2);

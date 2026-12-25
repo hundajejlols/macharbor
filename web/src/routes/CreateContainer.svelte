@@ -47,7 +47,7 @@
   }
 </script>
 
-<CreateShell title="New container" tabs current="container">
+<CreateShell title="New container">
   <form class="form" onsubmit={submit} novalidate>
     <Box title="Container from an image">
       <div class="body">

@@ -6,6 +6,24 @@ things.
 
 ## [Unreleased]
 
+A new look: the page that opens first now answers where your app is, whether it
+runs, and how to open it.
+
+- **Overview:** your apps come first, each with its port, state, CPU, memory and
+  one main button: **Open**, **Start** or **Console**. A Compose project is one
+  app. The charts of the Mac moved below. A strip on top says when the last daily
+  run did not back something up.
+- **Compose projects** have a page of their own and are started, stopped and
+  restarted as one.
+- **The left list** is one list of all containers and Linux machines by their
+  numbers, with an icon for each kind.
+- A stopped container still shows its ports.
+- **On phones** the top bar is one row, the account menu stays on the screen, and
+  the apps fit without scrolling sideways.
+- Refreshing the page keeps the tab you are on. The **Shell** and **Backups** of
+  the Mac are now tabs at the top.
+- A new logo, also in the browser tab and on the home screen of a phone.
+
 ## [0.3.0] - 2026-12-21
 
 Backups, and a setup in the browser on the first start. Coming from 0.2.0, use

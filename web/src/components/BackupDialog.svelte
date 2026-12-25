@@ -64,7 +64,7 @@
 <Dialog title="Back up {plan ? `${BACKUP_KIND[plan.kind]} “${plan.name}”` : `“${workload.composeProject || workload.name}”`}" {onclose}>
   {#if started && list?.job}
     <BackupJob job={list.job} />
-    {#if running}<p class="muted">You can close this window: the backup goes on, and Node → Backups shows its progress.</p>{/if}
+    {#if running}<p class="muted">You can close this window: the backup goes on, and the Backups tab shows its progress.</p>{/if}
   {:else if running && !starting}
     <p>Another backup or restore is running. Wait until it ends.</p>
     <BackupJob job={list.job} />

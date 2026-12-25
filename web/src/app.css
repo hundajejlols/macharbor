@@ -24,8 +24,9 @@
   --radius: 4px;
   --radius-lg: 4px;
   --content-w: 1180px;
-  --top-h: 44px;
-  --tree-w: 270px;
+  --top-h: 48px;
+  --tree-w: 232px;
+  --pg-x: 24px; /* side padding of a page */
 
   /* light */
   --bg: #f3f4f6;
@@ -40,19 +41,10 @@
   --accent: #1a73e8; /* 4.5:1 with white text */
   --accent-hover: #1765cc;
   --link: #1765cc; /* accent as text: ≥ 4.5:1 on --bg too */
-  --brand: #e57000; /* logo mark only (decorative) */
-  --brand-2: #f59e0b;
   --box-head: #f8f9fa; /* box headers, table heads */
   --box-head-border: #e6e9ed;
-  --selected: #dbe8fb; /* selected tree row / tab */
+  --selected: #dbe8fb; /* selected row of the left list */
   --selected-text: #0b4fb3;
-  /* tree kind icons (decorative squares) */
-  --ico-dc: #334155;
-  --ico-node: #1f2933;
-  --ico-container: #0ea5e9;
-  --ico-machine: #7c3aed;
-  --ico-vm: #e57000;
-  --ico-other: #8a919e;
   --top-bg: #ffffff;
   --top-border: #d5d9de;
   --input-border: #8a919e; /* form fields: ≥ 3:1 on --surface */
@@ -88,18 +80,10 @@
   :root {
     --bg: #0f1115;
     --surface: #161a20;
-    --brand: #f28a24;
-    --brand-2: #f5a524;
     --box-head: #1c2129;
     --box-head-border: #262c36;
     --selected: #1b2843;
     --selected-text: #a9c4ff;
-    --ico-dc: #7b8798;
-    --ico-node: #c9d1dc;
-    --ico-container: #38bdf8;
-    --ico-machine: #a78bfa;
-    --ico-vm: #f28a24;
-    --ico-other: #79808d;
     --top-bg: #161a20;
     --top-border: #262c36;
     --input-border: #6b7380;
@@ -427,15 +411,126 @@ textarea.input {
   }
 }
 
+/* Pages: one white surface with thin lines */
 .page {
-  width: 100%;
-  max-width: var(--content-w);
-  margin: 0 auto;
-  padding: var(--sp-5) var(--sp-4) var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: calc(100vh - var(--chrome-h, 0px));
+  padding: 0 var(--pg-x) 32px;
 }
 
-@media (max-width: 640px) {
-  .page {
-    padding: var(--sp-4) var(--sp-3) var(--sp-6);
+.page > * {
+  flex: none;
+  min-width: 0;
+}
+
+.page-hd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 16px 0 8px;
+}
+
+.page-hd h1 {
+  font-size: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A page without tabs has the line under its heading. */
+.page-hd.line {
+  margin: 0 calc(-1 * var(--pg-x)) 16px;
+  padding: 16px var(--pg-x);
+  border-bottom: 1px solid var(--border);
+}
+
+.page-hd .do {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Heading of a section with its controls */
+.sec-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+
+.sec-hd h2 {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sec {
+  margin-top: 32px;
+}
+
+.quiet {
+  color: var(--text-3);
+}
+
+/* Names an exception: "Stopped", "Failed" */
+.tag {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 32px;
+}
+
+/* Older boxes inside a page */
+.boxes {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-content: start;
+}
+
+/* A terminal fills the rest of its page. */
+.fill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0 !important;
+}
+
+.fill[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  :root {
+    --pg-x: 16px;
+  }
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .btn,
+  .input,
+  select.input {
+    min-height: 44px;
+  }
+  .input,
+  select.input {
+    font-size: 16px; /* smaller makes phones zoom in */
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
   }
 }

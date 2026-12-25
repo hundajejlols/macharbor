@@ -18,6 +18,12 @@
     alert: 'M12 4 21.5 20h-19zM12 10v4.5M12 17.2v.3',
     external: 'M14 4.5h5.5V10M19.5 4.5 11 13M17 14v5.5H4.5V7H10',
     archive: 'M3.5 4.5h17v4.5h-17zM5 9v10.5h14V9M9.5 13h5',
+    logs: 'M5 6h14M5 10h14M5 14h14M5 18h8',
+    menu: 'M4 7h16M4 12h16M4 17h16',
+    copy: 'M9 9h10.5v10.5H9zM5.5 15H4.5V4.5H15v1',
+    user: 'M12 12a3.8 3.8 0 1 0 0-7.6 3.8 3.8 0 0 0 0 7.6zM4.5 20c.8-3.6 3.8-5 7.5-5s6.7 1.4 7.5 5',
+    more: 'M5.5 12h.01M12 12h.01M18.5 12h.01',
+    monitor: 'M3 4.5h18v12H3zM8 20.5h8M12 16.5v4',
     server: 'M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01',
   };
   const filled = new Set(['play', 'stop']);
@@ -32,7 +38,7 @@
   focusable="false"
   fill={filled.has(name) ? 'currentColor' : 'none'}
   stroke="currentColor"
-  stroke-width={filled.has(name) ? 1.2 : 1.8}
+  stroke-width={filled.has(name) ? 1.2 : name === 'more' ? 3 : 1.8}
   stroke-linecap="round"
   stroke-linejoin="round"><path d={paths[name]} /></svg>
 

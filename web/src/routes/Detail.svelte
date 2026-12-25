@@ -6,12 +6,15 @@
   import MetricChart from '../components/MetricChart.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import Terminal from '../components/Terminal.svelte';
+  import ChartPicks from '../components/ChartPicks.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import WorkloadActions from '../components/WorkloadActions.svelte';
   import { api } from '../lib/api.js';
   import { canConsole, consolePath } from '../lib/console.js';
   import { live } from '../lib/live.svelte.js';
-  import { link } from '../lib/router.svelte.js';
-  import { detailTabs, hasStats, pickTab, workloadHeading, workloadSample } from '../lib/detail.js';
+  import { link, router } from '../lib/router.svelte.js';
+  import { detailHref, projectHref } from '../lib/match.js';
+  import { detailTabs, hasStats, pickTab, workloadSample } from '../lib/detail.js';
   import { barPercent, engineName } from '../lib/overview.js';
   import { KIND_LABEL, formatBytes, formatPercent, parsePorts, percentOf } from '../lib/format.js';
 
@@ -20,12 +23,9 @@
   const w = $derived(live.workloads.find((x) => x.id === id));
   const hostname = typeof location === 'undefined' ? '' : location.hostname;
 
-  // Sub-menu: local state, no routes. Console for containers and machines,
-  // logs only for containers.
-  let tab = $state('summary');
+  // Console for containers and machines, logs only for containers.
   const tabs = $derived(detailTabs(w));
-  const current = $derived(pickTab(tab, w));
-  const uid = $props.id();
+  const current = $derived(pickTab(router.tab, w));
 
   let logs = $state('');
   let logsState = $state('idle'); // idle | loading | ok | unsupported | error
@@ -60,7 +60,7 @@
     }
   }
 
-  // Another object opened in the same page: start again on its summary.
+  // Another object opened in the same page: start again.
   // Before rendering, so nothing (a console in particular) is built for the
   // new object from the old tab state and then torn down.
   $effect.pre(() => {
@@ -68,7 +68,6 @@
     untrack(() => {
       seq++;
       loadedFor = '';
-      tab = 'summary';
       logs = '';
       logsState = 'idle';
       logsError = '';
@@ -95,27 +94,14 @@
     if (pre) pre.scrollTop = pre.scrollHeight;
   });
 
-  // Arrow keys move between the sub-menu tabs.
-  function onTabKey(e) {
-    const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, Home: 'first', End: 'last' };
-    const k = keys[e.key];
-    if (k === undefined) return;
-    e.preventDefault();
-    const i = tabs.findIndex((t) => t.value === current);
-    const n = tabs.length;
-    const next = k === 'first' ? 0 : k === 'last' ? n - 1 : (i + k + n) % n;
-    tab = tabs[next].value;
-    document.getElementById(`${uid}-tab-${tab}`)?.focus();
-  }
-
   const on = $derived(w?.state === 'running');
   // Live stats are known only for running objects that report them.
   const sample = $derived(workloadSample(w));
   const stats = $derived(hasStats(w));
-  // RAM bar is relative to the host's memory, like the node's table.
+  // RAM bar is relative to the host's memory, like on the overview.
   const memPct = $derived(stats && live.host ? percentOf(w.memBytes, live.host.memTotal) : NaN);
 
-  // History charts: one period/value choice (in the CPU box) drives both.
+  // History charts: one period/value choice drives both.
   let range = $state('hour');
   let kind = $state('avg');
   // The server samples workloads every 30 s.
@@ -126,48 +112,25 @@
   const time = (d) => d?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 </script>
 
-<main class="obj">
-  <div class="obj-hd">
-    <a class="back" href="/" use:link><Icon name="back" size={14} />Node</a>
+<main class="page">
+  <div class="page-hd">
     {#if w}
-      <div class="title">
-        <h1 title={workloadHeading(w)}>{workloadHeading(w)}</h1>
-        <StateBadge state={w.state} />
-      </div>
-      <WorkloadActions workload={w} {ondelete} labels />
-    {:else if live.loaded}
-      <h1>Object not found</h1>
+      <h1>{w.name}</h1>
+      <StateBadge state={w.state} />
+      {#if w.composeProject}<span class="quiet">part of <a href={projectHref(w.composeProject)} use:link>{w.composeProject}</a></span>{/if}
+      <div class="do"><WorkloadActions workload={w} {ondelete} labels /></div>
+    {:else}
+      <h1>{live.loaded ? 'Not found' : 'Loading…'}</h1>
     {/if}
   </div>
 
   {#if !live.loaded}
-    <div class="pane one">
-      <Box title="Object"><p class="msg" role="status"><span class="spinner" aria-hidden="true"></span> Loading…</p></Box>
-    </div>
+    <p class="quiet" role="status">Loading…</p>
   {:else if !w}
-    <div class="pane one">
-      <Box title="Object">
-        <p class="hint-msg">The object may have been deleted. <a href="/" use:link>Back to the node</a>.</p>
-      </Box>
-    </div>
+    <p>It may have been deleted. <a href="/" use:link>Back to the overview</a></p>
   {:else}
-    <!-- svelte-ignore a11y_interactive_supports_focus (the tabs inside take focus) -->
-    <div class="sub" role="tablist" aria-label="Object views" aria-orientation="vertical" onkeydown={onTabKey}>
-      {#each tabs as t (t.value)}
-        <button
-          id="{uid}-tab-{t.value}"
-          type="button"
-          role="tab"
-          class:on={current === t.value}
-          aria-selected={current === t.value}
-          aria-controls="{uid}-panel"
-          tabindex={current === t.value ? 0 : -1}
-          onclick={() => (tab = t.value)}>{t.label}</button
-        >
-      {/each}
-    </div>
-
-    <div class="pane" class:console={current === 'console'} id="{uid}-panel" role="tabpanel" aria-labelledby="{uid}-tab-{current}">
+    <Tabs {tabs} {current} path={detailHref(id)} />
+    <div class="boxes" class:gone={current === 'console'}>
       {#if current === 'summary'}
         <Box title="Information">
           <dl class="kv">
@@ -185,7 +148,7 @@
               <dt>Ports</dt>
               <dd class="ports num">
                 {#each parsePorts(w.ports) as p (p.label)}
-                  <span class="port">{#if p.host}<a href="http://{hostname}:{p.host}" target="_blank" rel="noopener noreferrer">{p.label} <Icon name="external" size={12} /></a>{:else}{p.label}{/if}</span>
+                  <span class="port">{#if p.host && !p.udp}<a href="http://{hostname}:{p.host}" target="_blank" rel="noopener noreferrer">{p.label} <Icon name="external" size={12} /></a>{:else}{p.label}{/if}</span>
                 {:else}<span class="muted">no published ports</span>{/each}
               </dd>
             {/if}
@@ -212,7 +175,7 @@
             </dd>
           </dl>
           {#if w.kind === 'machine'}
-            <p class="note">Linux machines do not report CPU and RAM usage, so the charts stay empty.</p>
+            <p class="note">Linux machines do not report CPU and RAM usage, so there is no history.</p>
           {:else if !on}
             <p class="note">The object is not running.</p>
           {/if}
@@ -222,11 +185,14 @@
           {#key id}<ConsoleLoginBox workload={w} />{/key}
         {/if}
 
-        <MetricChart title="CPU usage" target={w.id} unit="%" series={CPU} bind:range bind:kind controls {sample} cadence={CADENCE} />
-        <MetricChart title="Memory" target={w.id} unit="GB" series={MEM} {range} {kind} {sample} cadence={CADENCE} />
-      {:else if current === 'console'}
-        {#if !on}
-          <Box title="Console"><p class="hint-msg">Start the object to open a console.</p></Box>
+        {#if w.kind !== 'machine'}
+          <section class="all">
+            <div class="sec-hd"><h2>History</h2><ChartPicks bind:range bind:kind /></div>
+            <div class="charts">
+              <MetricChart title="CPU" target={w.id} unit="%" series={CPU} {range} {kind} {sample} cadence={CADENCE} />
+              <MetricChart title="Memory" target={w.id} unit="GB" series={MEM} {range} {kind} {sample} cadence={CADENCE} />
+            </div>
+          </section>
         {/if}
       {:else if current === 'logs'}
         <Box title="Logs" meta="last 200 lines{logsAt ? ` · ${time(logsAt)}` : ''}" wide flush>
@@ -250,131 +216,23 @@
           {/if}
         </Box>
       {/if}
-      {#if consoleOpened}
-        {#key id}
-          <div class="console-wrap" hidden={current !== 'console'}>
-            <Terminal url={consolePath(id)} active={on} />
-          </div>
-        {/key}
-      {/if}
     </div>
+    {#if current === 'console' && !on}<p>Start “{w.name}” to open a console.</p>{/if}
+    {#if consoleOpened}
+      {#key id}
+        <div class="fill" hidden={current !== 'console'}><Terminal url={consolePath(id)} active={on} /></div>
+      {/key}
+    {/if}
   {/if}
 </main>
 
 <style>
-  .obj {
-    display: grid;
-    grid-template-columns: 190px minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-    min-height: calc(100vh - var(--chrome-h, 0px));
-  }
-  .obj-hd {
+  .all {
     grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--sp-2) var(--sp-3);
-    min-width: 0;
-    padding: 8px 12px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    margin-top: 12px;
   }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    font-size: 12.5px;
-    color: var(--text-2);
-  }
-  .title {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-3);
-    min-width: 0;
-    flex: 1 1 14rem;
-  }
-  h1 {
-    font-size: 15px;
-    font-weight: 600;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .obj-hd :global(.actions) {
-    margin-left: auto;
-  }
-
-  /* Sub-menu, as on the node page */
-  .sub {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    padding: 6px 0;
-    background: var(--surface-2);
-    border-right: 1px solid var(--border);
-  }
-  .sub button {
-    padding: 6px 14px;
-    border: 0;
-    background: none;
-    font: inherit;
-    text-align: left;
-    color: var(--text-2);
-    cursor: pointer;
-  }
-  .sub button:hover {
-    background: var(--surface-hover);
-  }
-  .sub button:focus-visible {
-    outline-offset: -2px;
-  }
-  .sub button.on {
-    padding-left: 11px;
-    border-left: 3px solid var(--accent);
-    background: var(--selected);
-    color: var(--selected-text);
-    font-weight: 600;
-  }
-
-  .pane {
-    min-width: 0;
-    padding: 12px;
-    display: grid;
-    gap: 12px;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
-    align-content: start;
-  }
-  .pane.one {
-    grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 40rem);
-  }
-  /* Console: the terminal fills the rest of the page. */
-  .pane.console {
-    display: flex;
-    flex-direction: column;
-  }
-  .console-wrap {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .console-wrap[hidden] {
+  .gone {
     display: none;
-  }
-
-  .msg {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    margin: 0;
-    color: var(--text-2);
-  }
-
-  .hint-msg {
-    margin: 0;
-    color: var(--text-2);
   }
 
   /* Key/value lists */
@@ -469,44 +327,18 @@
     padding: var(--sp-5) var(--sp-4);
     color: var(--text-3);
   }
-  .pane :global(.alert) {
+  .boxes :global(.alert) {
     margin: var(--sp-4);
   }
 
-  /* Phones: the sub-menu becomes a strip above the boxes. */
   @media (max-width: 720px) {
-    .obj {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto auto 1fr;
-    }
-    .sub {
-      flex-direction: row;
-      padding: 0;
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
-    }
-    .sub button.on {
-      padding-left: 14px;
-      border-left: 0;
-      box-shadow: inset 0 -3px 0 var(--accent);
-    }
-    .pane {
-      padding: var(--sp-2);
-      gap: var(--sp-2);
-    }
     .kv {
       grid-template-columns: 110px minmax(0, 1fr);
     }
-    .obj-hd :global(.actions) {
+    .do {
+      width: 100%;
       margin-left: 0;
       justify-content: flex-start;
-    }
-  }
-
-  /* Narrow screens: the terminal takes the full width. */
-  @media (max-width: 640px) {
-    .pane.console {
-      padding-inline: 0;
     }
   }
 </style>

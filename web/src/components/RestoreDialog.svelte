@@ -49,7 +49,7 @@
 <Dialog title="Restore {BACKUP_KIND[backup.kind]} “{backup.name}”" danger={replacing && !started} {onclose}>
   {#if started && job}
     <BackupJob {job} />
-    {#if running}<p class="muted">You can close this window: the restore goes on, and Node → Backups shows its progress.</p>{/if}
+    {#if running}<p class="muted">You can close this window: the restore goes on, and the Backups tab shows its progress.</p>{/if}
   {:else}
     <form id="restore-form" onsubmit={start}>
       <p class="muted">The state from {when}.</p>
