@@ -13,6 +13,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/tart"
 )
 
 type fakeEnterProvider struct {
@@ -501,5 +502,123 @@ func TestSortWorkloadsByVMIDNonPositive(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotIDs, wantIDs) {
 		t.Fatalf("reverse sorted IDs = %v, want %v", gotIDs, wantIDs)
+	}
+}
+
+type fakeTartEnterProvider struct {
+	*tart.Provider
+	status    engine.EngineStatus
+	workloads []engine.Workload
+}
+
+func newFakeTartEnterProvider(t *testing.T, status engine.EngineStatus, workloads []engine.Workload) *fakeTartEnterProvider {
+	t.Helper()
+	return &fakeTartEnterProvider{
+		Provider:  tart.New(execx.NewFake(), "/x/tart", t.TempDir()),
+		status:    status,
+		workloads: workloads,
+	}
+}
+
+func (f *fakeTartEnterProvider) Status(context.Context) engine.EngineStatus {
+	return f.status
+}
+
+func (f *fakeTartEnterProvider) List(context.Context) ([]engine.Workload, error) {
+	out := make([]engine.Workload, len(f.workloads))
+	copy(out, f.workloads)
+	return out, nil
+}
+
+func TestMhbLsAndEnterWithVM(t *testing.T) {
+	dir := t.TempDir()
+	vmidsJSON := `{"next":102,"items":{"tart/vm/mhbtest-ubuntu":100,"orbstack/container/jellyfin":101}}`
+	if err := os.WriteFile(filepath.Join(dir, "vmids.json"), []byte(vmidsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	orbProv := newFakeEnterProvider(t, engine.EngineStatus{Engine: orbstack.EngineName, Available: true}, []engine.Workload{
+		{ID: "orbstack/container/hash101", Name: "jellyfin", Kind: engine.KindContainer, Engine: orbstack.EngineName, State: engine.StateRunning},
+	})
+	tartProv := newFakeTartEnterProvider(t, engine.EngineStatus{Engine: tart.EngineName, Available: true}, []engine.Workload{
+		{ID: "tart/vm/mhbtest-ubuntu", Name: "mhbtest-ubuntu", Kind: engine.KindVM, Engine: tart.EngineName, State: engine.StateRunning},
+	})
+
+	var stdout, stderr bytes.Buffer
+	deps := cliDeps{
+		providersFactory: func(config.Config) []engine.Provider {
+			return []engine.Provider{orbProv, tartProv}
+		},
+		stdout: &stdout,
+		stderr: &stderr,
+		getenv: func(string) string { return "" },
+	}
+
+	// mhb ls lists both OrbStack container and Tart VM sorted by VMID.
+	if code := lsCmd("mhb", []string{"--data-dir", dir}, deps); code != 0 {
+		t.Fatalf("ls exit = %d, stderr: %q", code, stderr.String())
+	}
+	want := strings.Join([]string{
+		"ID   TYPE       STATE    NAME",
+		"100  vm         running  mhbtest-ubuntu",
+		"101  container  running  jellyfin",
+	}, "\n") + "\n"
+	if stdout.String() != want {
+		t.Errorf("ls output:\n%s\nwant:\n%s", stdout.String(), want)
+	}
+
+	// mhb enter <vmid> dispatches to Tart's EnterSpec.
+	var gotArgv []string
+	stderr.Reset()
+	deps.isTTY = func() bool { return true }
+	deps.execFn = func(argv, _ []string) error {
+		gotArgv = argv
+		return nil
+	}
+	if code := enterCmd("mhb", []string{"--data-dir", dir, "100"}, deps); code != 0 {
+		t.Fatalf("enter VM by VMID exit = %d, stderr: %q", code, stderr.String())
+	}
+	wantArgv := []string{"/x/tart", "exec", "-it", "mhbtest-ubuntu", "/bin/sh"}
+	if !reflect.DeepEqual(gotArgv, wantArgv) {
+		t.Errorf("enter VM argv = %q, want %q", gotArgv, wantArgv)
+	}
+
+	// mhb enter <name> also dispatches to Tart's EnterSpec.
+	gotArgv = nil
+	stderr.Reset()
+	if code := enterCmd("mhb", []string{"--data-dir", dir, "mhbtest-ubuntu"}, deps); code != 0 {
+		t.Fatalf("enter VM by name exit = %d, stderr: %q", code, stderr.String())
+	}
+	if !reflect.DeepEqual(gotArgv, wantArgv) {
+		t.Errorf("enter VM by name argv = %q, want %q", gotArgv, wantArgv)
+	}
+
+	// defaultCLIDeps registers both orbstack and tart providers.
+	def := defaultCLIDeps(nil, &stderr)
+	provs := def.providersFactory(config.Config{DataDir: dir, DockerBin: "/x/docker", OrbBin: "/x/orb", TartBin: "/x/tart"})
+	if len(provs) != 2 || provs[0].Name() != orbstack.EngineName || provs[1].Name() != tart.EngineName {
+		t.Fatalf("defaultCLIDeps providers = %v, want [orbstack tart]", provs)
+	}
+
+	// mhb ls succeeds with only OrbStack workloads when Tart is not installed.
+	stdout.Reset()
+	stderr.Reset()
+	tartMissing := newFakeTartEnterProvider(t, engine.EngineStatus{
+		Engine:    tart.EngineName,
+		Available: false,
+		Reason:    "Tart is not installed (brew install cirruslabs/cli/tart)",
+	}, nil)
+	deps.providersFactory = func(config.Config) []engine.Provider {
+		return []engine.Provider{orbProv, tartMissing}
+	}
+	if code := lsCmd("mhb", []string{"--data-dir", dir}, deps); code != 0 {
+		t.Fatalf("ls with missing tart exit = %d, stderr: %q", code, stderr.String())
+	}
+	wantOrbOnly := strings.Join([]string{
+		"ID   TYPE       STATE    NAME",
+		"101  container  running  jellyfin",
+	}, "\n") + "\n"
+	if stdout.String() != wantOrbOnly {
+		t.Errorf("ls with missing tart:\n%s\nwant:\n%s", stdout.String(), wantOrbOnly)
 	}
 }

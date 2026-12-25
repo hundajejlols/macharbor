@@ -51,6 +51,8 @@
             <button class="btn go" type="button" aria-label="Start {app.name}" disabled={!!busy} onclick={() => runAppAction(app, 'start')}
               >{#if busy === 'start'}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="play" size={14} />{/if}Start</button
             >
+          {:else if main === 'display'}
+            <a class="btn go" href="{app.href}?tab=display" use:link aria-label="Open the display of {app.name}"><Icon name="display" size={14} />Display</a>
           {:else if main === 'console'}
             <a class="btn go" href="{only ? `/w/${only.id}` : app.href}?tab=console" use:link aria-label="Open the console of {app.name}"><Icon name="terminal" size={14} />Console</a>
           {:else}
@@ -75,7 +77,7 @@
             {#if canBackUp(app.items[0])}<button class="narrow" type="button" disabled={!!busy} onclick={() => openBackup(app.items[0])}><Icon name="archive" />Back up now</button>{/if}
             {#if only}
               {#each detailTabs(only).slice(1) as t (t.value)}
-                <a href="/w/{only.id}?tab={t.value}" use:link><Icon name={t.value === 'logs' ? 'logs' : 'terminal'} />{t.label}</a>
+                <a href="{app.href}?tab={t.value}" use:link><Icon name={t.value === 'logs' ? 'logs' : t.value === 'display' ? 'display' : 'terminal'} />{t.label}</a>
               {/each}
             {:else}
               <a href={app.href} use:link><Icon name="layers" />Containers</a>

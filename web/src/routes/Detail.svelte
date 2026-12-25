@@ -7,6 +7,7 @@
   import AppHistory from '../components/AppHistory.svelte';
   import Box from '../components/Box.svelte';
   import ConsoleLoginBox from '../components/ConsoleLoginBox.svelte';
+  import Display from '../components/Display.svelte';
   import Icon from '../components/Icon.svelte';
   import Terminal from '../components/Terminal.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -20,6 +21,7 @@
   import { detailTabs, hasStats, pickTab } from '../lib/detail.js';
   import { watchDetails } from '../lib/details.svelte.js';
   import { formatBytes, formatPercent, percentOf } from '../lib/format.js';
+  import { runAppAction } from '../lib/workload-actions.svelte.js';
 
   let { id, ondelete } = $props();
 
@@ -40,9 +42,10 @@
   let seq = 0;
   let loadedFor = '';
 
-  // The console is mounted on the first visit to its tab and then kept
-  // (hidden on other tabs) until another object is opened.
+  // The console and display are mounted on the first visit to their tabs and
+  // kept (hidden on other tabs) until another object is opened (or the VM stops).
   let consoleOpened = $state(false);
+  let displayOpened = $state(false);
 
   async function loadLogs() {
     const mine = ++seq;
@@ -78,6 +81,7 @@
       logsError = '';
       logsAt = null;
       consoleOpened = false;
+      displayOpened = false;
     });
   });
 
@@ -91,6 +95,11 @@
 
   $effect(() => {
     if (current === 'console') consoleOpened = true;
+  });
+
+  $effect(() => {
+    if (!on) displayOpened = false;
+    else if (current === 'display') displayOpened = true;
   });
 
   // The log view is recreated when the Logs tab is entered again; show the
@@ -117,18 +126,30 @@
     <Tabs {tabs} {current} path={detailHref(id)} />
     {#if current === 'summary'}
       <AppAddress {app} />
-      {#if hasStats(w)}
-        <p class="now num"><span>CPU <b>{formatPercent(w.cpuPercent)}</b></span> <span>Memory <b>{formatBytes(w.memBytes)}</b>{#if Number.isFinite(memPct)}, {formatPercent(memPct)} of this Mac{/if}</span></p>
+      {#if w.kind === 'vm'}
+        <div class="sum-grid">
+          <AppDetails {app} details={details.value} part="card" />
+          <div class="sum-side">
+            {#if canConsole(w)}
+              {#key id}<ConsoleLoginBox workload={w} />{/key}
+            {/if}
+            <AppDetails {app} details={details.value} part="technical" />
+          </div>
+        </div>
+      {:else}
+        {#if hasStats(w)}
+          <p class="now num"><span>CPU <b>{formatPercent(w.cpuPercent)}</b></span> <span>Memory <b>{formatBytes(w.memBytes)}</b>{#if Number.isFinite(memPct)}, {formatPercent(memPct)} of this Mac{/if}</span></p>
+        {/if}
+        {#if canConsole(w)}
+          {#key id}<ConsoleLoginBox workload={w} />{/key}
+        {/if}
+        <!-- The backups of a project are on its own page. -->
+        {#if canBackUp(w) && !w.composeProject}<AppBackups {app} />{/if}
+        {#if w.kind !== 'machine'}
+          {#key id}<AppHistory {app} />{/key}
+        {/if}
+        <AppDetails {app} details={details.value} />
       {/if}
-      {#if canConsole(w)}
-        {#key id}<ConsoleLoginBox workload={w} />{/key}
-      {/if}
-      <!-- The backups of a project are on its own page. -->
-      {#if canBackUp(w) && !w.composeProject}<AppBackups {app} />{/if}
-      {#if w.kind !== 'machine'}
-        {#key id}<AppHistory {app} />{/key}
-      {/if}
-      <AppDetails {app} details={details.value} />
     {:else if current === 'logs'}
       <Box title="Logs" meta="last 200 lines{logsAt ? ` · ${time(logsAt)}` : ''}" wide flush>
         {#snippet aside()}
@@ -151,6 +172,21 @@
         {/if}
       </Box>
     {/if}
+    {#if current === 'display' && !on}<p>Start “{w.name}” to open its display.</p>{/if}
+    {#if displayOpened && on}
+      {#key id}
+        <div class="fill" hidden={current !== 'display'}>
+          <Display
+            {id}
+            active={on}
+            hasDisplay={w.hasDisplay}
+            engine={w.engine}
+            name={w.name}
+            onRestart={() => runAppAction(app, 'restart')}
+          />
+        </div>
+      {/key}
+    {/if}
     {#if current === 'console' && !on}<p>Start “{w.name}” to open a console.</p>{/if}
     {#if consoleOpened}
       {#key id}
@@ -172,6 +208,21 @@
     color: var(--text);
     font-size: 15px;
     font-weight: 600;
+  }
+  .sum-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .sum-side {
+    display: grid;
+    gap: 24px;
+  }
+  @media (max-width: 720px) {
+    .sum-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   /* Logs */

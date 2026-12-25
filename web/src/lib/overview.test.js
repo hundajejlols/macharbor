@@ -13,6 +13,7 @@ describe('overviewEmptyState', () => {
   });
   it('is "empty" when some engine works or none is reported', () => {
     expect(overviewEmptyState([up], [])).toBe('empty');
+    expect(overviewEmptyState([up, { engine: 'tart', available: false, reason: 'Tart is not installed' }], [])).toBe('empty');
     expect(overviewEmptyState([down, { ...up, engine: 'other' }], [])).toBe('empty');
     expect(overviewEmptyState([], [])).toBe('empty');
   });
@@ -39,6 +40,7 @@ describe('barPercent', () => {
 describe('engineName', () => {
   it('names known engines and passes others through', () => {
     expect(engineName('orbstack')).toBe('OrbStack');
+    expect(engineName('tart')).toBe('Tart');
     expect(engineName('other')).toBe('other');
   });
 });

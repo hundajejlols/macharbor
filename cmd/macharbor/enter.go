@@ -23,6 +23,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/tart"
 	"github.com/hundajejlols/macharbor/internal/vmid"
 )
 
@@ -60,19 +61,23 @@ type enterProvider interface {
 }
 
 type cliDeps struct {
-	providerFactory func(cfg config.Config) enterProvider
-	isTTY           func() bool
-	execFn          func(argv, env []string) error
-	stdout          io.Writer
-	stderr          io.Writer
-	getenv          func(string) string
-	environ         func() []string
+	providersFactory func(cfg config.Config) []engine.Provider
+	providerFactory  func(cfg config.Config) enterProvider
+	isTTY            func() bool
+	execFn           func(argv, env []string) error
+	stdout           io.Writer
+	stderr           io.Writer
+	getenv           func(string) string
+	environ          func() []string
 }
 
 func defaultCLIDeps(in *os.File, errw io.Writer) cliDeps {
 	return cliDeps{
-		providerFactory: func(cfg config.Config) enterProvider {
-			return orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
+		providersFactory: func(cfg config.Config) []engine.Provider {
+			return []engine.Provider{
+				orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose")),
+				tart.New(execx.OSRunner{}, cfg.TartBin, cfg.DataDir),
+			}
 		},
 		isTTY: func() bool {
 			return in != nil && term.IsTerminal(int(in.Fd()))
@@ -180,7 +185,7 @@ func enterCmd(prog string, args []string, deps cliDeps) int {
 		return 1
 	}
 
-	prov, workloads, code := loadSnapshot(dataDir, deps, stderr)
+	reg, workloads, code := loadSnapshot(dataDir, deps, stderr)
 	if code != 0 {
 		return code
 	}
@@ -199,7 +204,17 @@ func enterCmd(prog string, args []string, deps cliDeps) int {
 		return 1
 	}
 
-	spec, err := prov.EnterSpec(w.ID)
+	prov, err := reg.Provider(w.ID)
+	if err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	ep, ok := prov.(enterProvider)
+	if !ok {
+		fmt.Fprintf(stderr, "Error: %s does not support enter\n", prov.Name())
+		return 1
+	}
+	spec, err := ep.EnterSpec(w.ID)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
@@ -256,7 +271,7 @@ func resolveDataDir(flagVal string, getenv func(string) string) (string, error) 
 	return cfg.DataDir, nil
 }
 
-func loadSnapshot(dataDir string, deps cliDeps, stderr io.Writer) (enterProvider, []engine.Workload, int) {
+func loadSnapshot(dataDir string, deps cliDeps, stderr io.Writer) (*engine.Registry, []engine.Workload, int) {
 	cfg := config.Default()
 	cfg.DataDir = dataDir
 	cfg.ResolveBins()
@@ -267,8 +282,16 @@ func loadSnapshot(dataDir string, deps cliDeps, stderr io.Writer) (enterProvider
 		return nil, nil, 1
 	}
 
-	prov := deps.providerFactory(cfg)
-	reg := engine.NewRegistry(prov)
+	var providers []engine.Provider
+	switch {
+	case deps.providersFactory != nil:
+		providers = deps.providersFactory(cfg)
+	case deps.providerFactory != nil:
+		if p := deps.providerFactory(cfg); p != nil {
+			providers = []engine.Provider{p}
+		}
+	}
+	reg := engine.NewRegistry(providers...)
 	reg.SetVMIDs(store)
 
 	statuses, workloads, err := reg.Snapshot(context.Background())
@@ -294,7 +317,7 @@ func loadSnapshot(dataDir string, deps cliDeps, stderr io.Writer) (enterProvider
 		return nil, nil, 1
 	}
 
-	return prov, workloads, 0
+	return reg, workloads, 0
 }
 
 func allEnginesUnavailable(statuses []engine.EngineStatus) bool {

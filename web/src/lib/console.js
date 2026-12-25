@@ -32,7 +32,7 @@ export function closeText(code, reason) {
 
 // canConsole reports that a workload kind has a console.
 export function canConsole(w) {
-  return w?.kind === 'container' || w?.kind === 'machine';
+  return w?.kind === 'container' || w?.kind === 'machine' || w?.kind === 'vm';
 }
 
 // shouldAutoReconnect says whether a closed console should open again by

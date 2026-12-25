@@ -13,7 +13,7 @@ import (
 )
 
 func TestKeys(t *testing.T) {
-	if ContainerKey("web") != "container:web" || ComposeKey("p") != "compose:p" || MachineKey("m") != "machine:m" {
+	if ContainerKey("web") != "container:web" || ComposeKey("p") != "compose:p" || MachineKey("m") != "machine:m" || VMKey("u") != "vm:u" {
 		t.Fatal("unexpected keys")
 	}
 }

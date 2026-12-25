@@ -41,7 +41,10 @@ type Workload struct {
 	CreatedByTool  bool     `json:"createdByTool"`
 	// HasStats reports that CPUPercent and MemBytes were really measured
 	// (as opposed to being zero because no stats are available).
-	HasStats bool `json:"hasStats"`
+	HasStats   bool   `json:"hasStats"`
+	IP         string `json:"ip,omitempty"`
+	OS         string `json:"os,omitempty"`
+	HasDisplay bool   `json:"hasDisplay,omitempty"`
 }
 
 var (
@@ -174,4 +177,61 @@ type LoginConsoler interface {
 	// account in the guest has an empty password, because the guest's login
 	// would let anyone in as that account.
 	CheckLoginSafe(ctx context.Context, id string) error
+}
+
+// VMSpec describes a virtual machine to create.
+type VMSpec struct {
+	Engine           string `json:"engine"`
+	Name             string `json:"name"`
+	Source           string `json:"source"`
+	Preset           string `json:"preset,omitempty"`
+	CPU              int    `json:"cpu"`
+	MemoryMB         int    `json:"memoryMB"`
+	DiskGB           int    `json:"diskGB"`
+	Network          string `json:"network,omitempty"`
+	BridgeIf         string `json:"bridgeIf,omitempty"`
+	ISO              string `json:"iso,omitempty"`
+	AutoStart        bool   `json:"autoStart,omitempty"`
+	StartAfterCreate bool   `json:"startAfterCreate,omitempty"`
+}
+
+// VMPreset describes a curated starting point for creating a VM.
+type VMPreset struct {
+	ID              string `json:"id"`
+	Label           string `json:"label"`
+	OS              string `json:"os"`
+	Source          string `json:"source"`
+	DefaultCPU      int    `json:"defaultCPU"`
+	DefaultMemoryMB int    `json:"defaultMemoryMB"`
+	DefaultDiskGB   int    `json:"defaultDiskGB"`
+}
+
+// VMEngineInfo describes a VM engine's availability, presets, and capabilities.
+type VMEngineInfo struct {
+	Engine           string     `json:"engine"`
+	Label            string     `json:"label"`
+	Available        bool       `json:"available"`
+	Reason           string     `json:"reason,omitempty"`
+	Presets          []VMPreset `json:"presets"`
+	AllowCustom      bool       `json:"allowCustom"`
+	SupportsBridge   bool       `json:"supportsBridge"`
+	BridgeReason     string     `json:"bridgeReason,omitempty"`
+	BridgeInterfaces []string   `json:"bridgeInterfaces,omitempty"`
+}
+
+// DisplaySpec describes a local VNC endpoint for a running VM.
+type DisplaySpec struct {
+	Addr     string // loopback TCP address, e.g. "127.0.0.1:5900"
+	Password string // VNC password; must never appear in URLs, argv, or logs
+}
+
+// VMCreator is implemented by providers that can create full VMs.
+type VMCreator interface {
+	VMInfo(ctx context.Context) VMEngineInfo
+	CreateVM(ctx context.Context, spec VMSpec, onProgress func(stage string, pct int)) (string, error)
+}
+
+// Displayer is implemented by providers that expose a graphical VNC display.
+type Displayer interface {
+	Display(ctx context.Context, id string) (DisplaySpec, error)
 }

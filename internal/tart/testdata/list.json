@@ -1,0 +1,26 @@
+[
+  {
+    "Source": "local",
+    "Name": "mhbtest-ubuntu",
+    "Disk": 20,
+    "Size": 12,
+    "State": "running",
+    "Running": true
+  },
+  {
+    "Source": "local",
+    "Name": "mhbtest-macos",
+    "Disk": 50,
+    "Size": "82.611",
+    "State": "stopped",
+    "Running": false
+  },
+  {
+    "Source": "oci",
+    "Name": "ghcr.io/cirruslabs/ubuntu:latest",
+    "Disk": 20,
+    "Size": 4,
+    "State": "stopped",
+    "Running": false
+  }
+]

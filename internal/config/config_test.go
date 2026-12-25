@@ -77,3 +77,40 @@ func TestResolveBin(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestResolveBinsTart(t *testing.T) {
+	look := func(m map[string]string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			if p, ok := m[n]; ok {
+				return p, nil
+			}
+			return "", errors.New("not found")
+		}
+	}
+	// explicit wins
+	if got := resolveTartBin("/custom/tart", look(map[string]string{"tart": "/usr/bin/tart"}), fakeStat("/opt/homebrew/bin/tart", "/usr/local/bin/tart")); got != "/custom/tart" {
+		t.Fatalf("explicit: got %q", got)
+	}
+	// /opt/homebrew/bin/tart wins over /usr/local/bin/tart and PATH
+	if got := resolveTartBin("", look(map[string]string{"tart": "/usr/bin/tart"}), fakeStat("/opt/homebrew/bin/tart", "/usr/local/bin/tart")); got != "/opt/homebrew/bin/tart" {
+		t.Fatalf("homebrew arm64: got %q", got)
+	}
+	// /usr/local/bin/tart wins over PATH when /opt/homebrew/bin/tart is absent
+	if got := resolveTartBin("", look(map[string]string{"tart": "/usr/bin/tart"}), fakeStat("/usr/local/bin/tart")); got != "/usr/local/bin/tart" {
+		t.Fatalf("homebrew intel: got %q", got)
+	}
+	// PATH when neither Homebrew location exists
+	if got := resolveTartBin("", look(map[string]string{"tart": "/usr/bin/tart"}), fakeStat()); got != "/usr/bin/tart" {
+		t.Fatalf("PATH: got %q", got)
+	}
+	// bare name last
+	if got := resolveTartBin("", look(nil), fakeStat()); got != "tart" {
+		t.Fatalf("bare: got %q", got)
+	}
+	// ResolveBins preserves explicit TartBin
+	c := Config{TartBin: "/custom/tart"}
+	c.ResolveBins()
+	if c.TartBin != "/custom/tart" {
+		t.Fatalf("ResolveBins TartBin = %q, want /custom/tart", c.TartBin)
+	}
+}

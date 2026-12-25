@@ -16,6 +16,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/hoststats"
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/vmid"
+	"github.com/hundajejlols/macharbor/internal/vmjob"
 	"github.com/hundajejlols/macharbor/web"
 )
 
@@ -49,16 +50,21 @@ type Options struct {
 	// Static is the web panel served at "/"; nil means the embedded web.Dist.
 	Static fs.FS
 
-	// ConsoleIdle closes a console after this long without input or output
-	// (default 15 min); ConsoleMax caps open consoles (default 8);
-	// SessionCheck is how often an open console or event stream re-checks
-	// that its login session is still valid (default 30 s).
+	// ConsoleIdle closes a console or display after this long without input
+	// or output (default 15 min); ConsoleMax caps open consoles (default 8);
+	// DisplayMax caps open VNC displays (default 4);
+	// SessionCheck is how often an open console, display, or event stream
+	// re-checks that its login session is still valid (default 30 s).
 	ConsoleIdle  time.Duration
 	ConsoleMax   int
+	DisplayMax   int
 	SessionCheck time.Duration
 	// Consoles counts open consoles so shutdown can wait for their cleanup;
 	// nil means a fresh counter.
 	Consoles *Consoles
+	// Displays counts open VNC displays so shutdown can wait for their
+	// cleanup; nil means a fresh counter.
+	Displays *Consoles
 	// ConsoleLogins holds per-workload console credentials; nil means an
 	// in-memory store.
 	ConsoleLogins *consolelogin.Store
@@ -82,6 +88,9 @@ type Options struct {
 	// VMIDs maps workloads to persistent numeric IDs; nil disables VMID
 	// deletion on remove.
 	VMIDs *vmid.Store
+	// VMJobs manages asynchronous VM creation jobs; nil means a fresh manager
+	// backed by reg.
+	VMJobs *vmjob.Manager
 	// Update reports and installs newer releases for /api/update; nil means
 	// the check is off (serve --no-update-check).
 	Update UpdateSource
@@ -99,6 +108,7 @@ const (
 
 	defaultConsoleIdle  = 15 * time.Minute
 	defaultConsoleMax   = 8
+	defaultDisplayMax   = 4
 	defaultSessionCheck = 30 * time.Second
 
 	defaultConsoleLoginTimeout   = 60 * time.Second
@@ -146,11 +156,17 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	if opts.ConsoleMax <= 0 {
 		opts.ConsoleMax = defaultConsoleMax
 	}
+	if opts.DisplayMax <= 0 {
+		opts.DisplayMax = defaultDisplayMax
+	}
 	if opts.SessionCheck <= 0 {
 		opts.SessionCheck = defaultSessionCheck
 	}
 	if opts.Consoles == nil {
 		opts.Consoles = NewConsoles()
+	}
+	if opts.Displays == nil {
+		opts.Displays = NewConsoles()
 	}
 	if opts.ConsoleLoginTimeout <= 0 {
 		opts.ConsoleLoginTimeout = defaultConsoleLoginTimeout
@@ -161,15 +177,24 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	if opts.ConsoleLogins == nil {
 		opts.ConsoleLogins = consolelogin.NewMemory()
 	}
+	if opts.VMJobs == nil {
+		opts.VMJobs = vmjob.New(reg)
+	}
 	if opts.HostShell == nil {
 		opts.HostShell = func() (engine.ConsoleSpec, error) {
 			return defaultHostShellWith(opts.DataDir, opts.HostBinDir)
 		}
 	}
-	s := &server{reg: reg, opts: opts, bcryptSem: make(chan struct{}, maxConcurrentLogins)}
+	s := &server{
+		reg:            reg,
+		opts:           opts,
+		bcryptSem:      make(chan struct{}, maxConcurrentLogins),
+		displayTickets: newDisplayTicketStore(displayTicketTTL, time.Now),
+	}
 	mux := http.NewServeMux()
 	s.authRoutes(mux)
 	s.routes(mux)
+	s.vmRoutes(mux)
 	s.backupRoutes(mux)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.HandleFunc("/", staticHandler(opts.Static))
@@ -179,9 +204,10 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 const maxConcurrentLogins = 4
 
 type server struct {
-	reg       *engine.Registry
-	opts      Options
-	bcryptSem chan struct{}
+	reg            *engine.Registry
+	opts           Options
+	bcryptSem      chan struct{}
+	displayTickets *displayTicketStore
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

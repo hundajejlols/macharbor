@@ -85,6 +85,12 @@ describe('mainAction', () => {
     expect(act(db, c('web', { composeProject: 'p', state: 'stopped', ports: ['80->80/tcp'] }))).toBe('start');
     expect(act(db, c('job', { composeProject: 'p' }))).toBe('details');
   });
+  it('opens Display for a running VM with display, Console without display, and Start when stopped', () => {
+    const vm = { id: 'tart/vm/mhbtest-vm', name: 'mhbtest-vm', kind: 'vm', engine: 'tart', state: 'running', ports: [], hasDisplay: true };
+    expect(act(vm)).toBe('display');
+    expect(act({ ...vm, hasDisplay: false })).toBe('console');
+    expect(act({ ...vm, state: 'stopped', hasDisplay: false })).toBe('start');
+  });
 });
 
 describe('appCanRun', () => {
@@ -123,6 +129,13 @@ describe('partsLine', () => {
   it('covers machines and single containers', () => {
     expect(partsLine(app('machine', 'ubuntu', ['ubuntu']))).toBe('Linux machine');
     expect(partsLine(app('container', 'dns', ['dns', 53, 80, 443]), 53)).toBe('Also ports 80, 443');
+  });
+  it('describes VMs with OS, engine, and IP when present', () => {
+    expect(partsLine({ kind: 'vm', name: 'macos-lab', items: [{ name: 'macos-lab', engine: 'tart', os: 'darwin', ip: '192.0.2.10', ports: [] }] })).toBe(
+      'macOS VM (Tart) · 192.0.2.10',
+    );
+    expect(partsLine({ kind: 'vm', name: 'ubuntu-vm', items: [{ name: 'ubuntu-vm', engine: 'tart', os: 'linux', ports: [] }] })).toBe('Linux VM (Tart)');
+    expect(partsLine({ kind: 'vm', name: 'custom-vm', items: [{ name: 'custom-vm', engine: 'tart', ports: [] }] })).toBe('Virtual machine (Tart)');
   });
 });
 

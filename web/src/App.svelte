@@ -16,6 +16,7 @@
   import CreateCompose from './routes/CreateCompose.svelte';
   import CreateContainer from './routes/CreateContainer.svelte';
   import CreateMachine from './routes/CreateMachine.svelte';
+  import CreateVM from './routes/CreateVM.svelte';
   import Detail from './routes/Detail.svelte';
   import Login from './routes/Login.svelte';
   import Overview from './routes/Overview.svelte';
@@ -115,6 +116,7 @@
     'create-container': 'New container',
     'create-compose': 'New Compose project',
     'create-machine': 'New Linux machine',
+    'create-vm': 'New virtual machine',
     detail: 'Details',
     project: 'App',
     'not-found': 'Not found',
@@ -205,6 +207,8 @@
           <CreateCompose />
         {:else if router.route.name === 'create-machine'}
           <CreateMachine />
+        {:else if router.route.name === 'create-vm'}
+          <CreateVM />
         {:else}
           <main class="page">
             <div class="page-hd line"><h1>Page not found</h1></div>

@@ -20,16 +20,19 @@ export default defineConfig({
         target,
         changeOrigin: true,
         secure: false,
+        ws: true,
         // MacHarbor accepts logins only from its own origin; present the
         // proxied requests as coming from it.
         configure: (proxy) => {
           // Only the dev server's own pages are rewritten; any other origin
           // reaches MacHarbor unchanged and is refused there.
-          proxy.on('proxyReq', (proxyReq, req) => {
+          const rewriteOrigin = (proxyReq, req) => {
             if (req.headers.origin === `http://${req.headers.host}`) {
               proxyReq.setHeader('origin', new URL(target).origin);
             }
-          });
+          };
+          proxy.on('proxyReq', rewriteOrigin);
+          proxy.on('proxyReqWs', rewriteOrigin);
         },
       },
     },

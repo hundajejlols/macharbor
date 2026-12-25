@@ -44,10 +44,11 @@ describe('closeText', () => {
 });
 
 describe('canConsole', () => {
-  it('allows containers and machines only', () => {
+  it('allows containers, machines, and VMs', () => {
     expect(canConsole({ kind: 'container' })).toBe(true);
     expect(canConsole({ kind: 'machine' })).toBe(true);
-    expect(canConsole({ kind: 'vm' })).toBe(false);
+    expect(canConsole({ kind: 'vm' })).toBe(true);
+    expect(canConsole({ kind: 'other' })).toBe(false);
     expect(canConsole(undefined)).toBe(false);
   });
 });

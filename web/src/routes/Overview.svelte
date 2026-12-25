@@ -130,6 +130,7 @@
             <a href="/new/container" use:link>Container</a>
             <a href="/new/compose" use:link>Compose project</a>
             <a href="/new/machine" use:link>Linux machine</a>
+            <a href="/new/vm" use:link>Virtual machine</a>
           </Menu>
         {/if}
       </div>
@@ -146,6 +147,7 @@
             <a class="btn btn-primary" href="/new/container" use:link>New container</a>
             <a class="btn" href="/new/compose" use:link>Compose project</a>
             <a class="btn" href="/new/machine" use:link>Linux machine</a>
+            <a class="btn" href="/new/vm" use:link>Virtual machine</a>
           </div>
         </div>
       {:else if shown.length === 0}

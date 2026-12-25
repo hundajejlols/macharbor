@@ -17,8 +17,23 @@ everything from a browser on your laptop or phone.
 Proxmox VE is a Linux-based operating system and does not run on macOS.
 MacHarbor brings a Proxmox-style workflow to a Mac without replacing macOS: a
 single numbered list of workloads (`100`, `101`, …), live resource charts,
-built-in backups, and an in-browser Shell and Console. Full virtual machines
-(Tart and QEMU) are on the [roadmap](../README.md#roadmap).
+built-in backups, an in-browser Shell and Console, and full virtual machines
+powered by Tart with an in-browser display. QEMU (for Home Assistant OS and
+custom ISOs) is next on the [roadmap](../README.md#roadmap).
+
+## How do I run full virtual machines with Tart?
+
+On Apple Silicon Macs, install [Tart](https://tart.run) with Homebrew:
+
+```sh
+brew install openai/tools/tart
+```
+
+MacHarbor detects Tart automatically without needing a restart or root
+privileges. Use **+ New -> Virtual machine** to create Linux or macOS VMs with
+NAT or bridged networking, then open their graphical desktop directly in the
+browser from the **Display** tab. Existing OrbStack containers and Linux
+machines continue to work normally whether or not Tart is installed.
 
 ## Can I run Docker containers and Compose projects?
 

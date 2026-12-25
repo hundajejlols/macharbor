@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,8 +31,10 @@ import (
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/tart"
 	"github.com/hundajejlols/macharbor/internal/update"
 	"github.com/hundajejlols/macharbor/internal/vmid"
+	"github.com/hundajejlols/macharbor/internal/vmjob"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v0.1.0".
@@ -58,8 +61,8 @@ func usageFor(w io.Writer, prog string) {
 	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle, --no-update-check)")
 	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
 	fmt.Fprintln(w, "  update    install the latest release (--check, --yes, --rollback)")
-	fmt.Fprintln(w, "  ls        list containers and machines with IDs [--data-dir <dir>]")
-	fmt.Fprintln(w, "  enter     open a shell in a container or machine [--data-dir <dir>] <id|name>")
+	fmt.Fprintln(w, "  ls        list containers, machines, and VMs with IDs [--data-dir <dir>]")
+	fmt.Fprintln(w, "  enter     open a shell in a container, machine, or VM [--data-dir <dir>] <id|name>")
 }
 
 func main() {
@@ -211,8 +214,11 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 
 	cfg.ResolveBins()
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
-	reg := engine.NewRegistry(prov)
+	tartProv := tart.New(execx.OSRunner{}, cfg.TartBin, cfg.DataDir)
+	reg := engine.NewRegistry(prov, tartProv)
 	reg.SetVMIDs(vmids)
+	vmJobs := vmjob.New(reg)
+	defer vmJobs.Close(8 * time.Second)
 	backups, err := openBackups(cfg, prov)
 	if err != nil {
 		fmt.Fprintln(errw, "Error: backups:", err)
@@ -237,6 +243,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	}
 	collector.LoadFile()
 	consoles := api.NewConsoles()
+	displays := api.NewConsoles()
 	// The checker only reads the latest release from GitHub, at most once a
 	// day. The runner installs it, and later restarts the server into it, only
 	// when the user asks.
@@ -265,8 +272,10 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		ActionTimeout: 2 * time.Minute,
 		ConsoleIdle:   *consoleIdle,
 		Consoles:      consoles,
+		Displays:      displays,
 		ConsoleLogins: logins,
 		VMIDs:         vmids,
+		VMJobs:        vmJobs,
 		DataDir:       cfg.DataDir,
 		HostBinDir:    hostBinDir,
 		Update:        updateSource,
@@ -347,11 +356,27 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	// open panel tabs), so Shutdown only waits for short in-flight requests.
 	cancelBase()
 	go backups.Close(backupCloseTimeout) // at the same time as the rest; waited for above
-	// Hijacked console connections are not tracked by Shutdown; they end
-	// with the base context, so wait for their cleanup here.
-	if !consoles.Wait(8 * time.Second) {
-		slog.Warn("consoles still closing at shutdown")
-	}
+	// Hijacked console/display connections and async VM jobs are not tracked
+	// by Shutdown; wait for their cleanup concurrently here.
+	var shutdownWG sync.WaitGroup
+	shutdownWG.Add(3)
+	go func() {
+		defer shutdownWG.Done()
+		if !consoles.Wait(8 * time.Second) {
+			slog.Warn("consoles still closing at shutdown")
+		}
+	}()
+	go func() {
+		defer shutdownWG.Done()
+		if !displays.Wait(8 * time.Second) {
+			slog.Warn("displays still closing at shutdown")
+		}
+	}()
+	go func() {
+		defer shutdownWG.Done()
+		vmJobs.Close(8 * time.Second)
+	}()
+	shutdownWG.Wait()
 	shCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {

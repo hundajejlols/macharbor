@@ -7,6 +7,7 @@ describe('match', () => {
     expect(match('/new/container')).toEqual({ name: 'create-container', params: {} });
     expect(match('/new/compose')).toEqual({ name: 'create-compose', params: {} });
     expect(match('/new/machine')).toEqual({ name: 'create-machine', params: {} });
+    expect(match('/new/vm')).toEqual({ name: 'create-vm', params: {} });
     expect(match('/w/orbstack/container/abc')).toEqual({ name: 'detail', params: { id: 'orbstack/container/abc' } });
     expect(match('/w/a/b/c%20d')).toEqual({ name: 'detail', params: { id: 'a/b/c d' } });
     expect(match('/nope')).toEqual({ name: 'not-found', params: {} });

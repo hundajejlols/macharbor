@@ -25,7 +25,9 @@
     user: 'M12 12a3.8 3.8 0 1 0 0-7.6 3.8 3.8 0 0 0 0 7.6zM4.5 20c.8-3.6 3.8-5 7.5-5s6.7 1.4 7.5 5',
     more: 'M5.5 12h.01M12 12h.01M18.5 12h.01',
     monitor: 'M3 4.5h18v12H3zM8 20.5h8M12 16.5v4',
+    display: 'M3 4.5h18v12H3zM8 20.5h8M12 16.5v4M6.5 8h4v3h-4z',
     server: 'M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01',
+    check: 'M5 12.5l4.5 4.5L19 7.5',
   };
   const filled = new Set(['play', 'stop']);
 </script>

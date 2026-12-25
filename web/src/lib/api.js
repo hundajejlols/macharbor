@@ -107,6 +107,13 @@ export const api = {
   createCompose: (project, yaml, console) => request('POST', '/api/compose', { project, yaml, console }),
   createMachine: (distro, name, console) => request('POST', '/api/machines', { distro, name, console }),
   distros: () => request('GET', '/api/machines/distros'),
+  vmEngines: () => request('GET', '/api/vms/engines'),
+  createVM: (spec) => request('POST', '/api/vms', spec),
+  vmJob: () => request('GET', '/api/vms/jobs'),
+  cancelVMJob: (id) => request('POST', `/api/vms/jobs/${encodeURIComponent(id)}/cancel`),
+  displayTicket: (id) => request('POST', workloadPath(id, 'display-ticket')),
+  displayURL: (id, ticket, loc = globalThis.location) =>
+    `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}${workloadPath(id, 'display')}?ticket=${encodeURIComponent(ticket)}`,
   update: ({ signal } = {}) => request('GET', '/api/update', undefined, { signal }),
   // Installs release tag, the one that update() offers; the server keeps
   // running the old version until restartUpdate().

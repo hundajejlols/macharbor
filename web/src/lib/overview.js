@@ -21,7 +21,7 @@ export function barPercent(p) {
   return Math.min(p, 100);
 }
 
-export const ENGINE_NAME = { orbstack: 'OrbStack' };
+export const ENGINE_NAME = { orbstack: 'OrbStack', tart: 'Tart' };
 
 export function engineName(engine) {
   return ENGINE_NAME[engine] || engine;

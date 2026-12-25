@@ -192,3 +192,99 @@ func TestSnapshotDegradesWhenVMIDAssignFails(t *testing.T) {
 		t.Fatalf("ws = %+v", ws)
 	}
 }
+
+type fakeVMProv struct {
+	fakeProv
+	info    VMEngineInfo
+	display DisplaySpec
+}
+
+func (f *fakeVMProv) VMInfo(context.Context) VMEngineInfo { return f.info }
+func (f *fakeVMProv) CreateVM(context.Context, VMSpec, func(stage string, pct int)) (string, error) {
+	return f.name + "/vm/created", nil
+}
+func (f *fakeVMProv) Display(context.Context, string) (DisplaySpec, error) {
+	return f.display, nil
+}
+
+var (
+	_ VMCreator = (*fakeVMProv)(nil)
+	_ Displayer = (*fakeVMProv)(nil)
+)
+
+func TestRegistryVMCreators(t *testing.T) {
+	orb := &fakeCreatorProv{fakeProv: fakeProv{
+		name:  "orbstack",
+		avail: true,
+		ws: []Workload{{
+			ID:         "orbstack/container/1",
+			Name:       "app",
+			Kind:       KindContainer,
+			Engine:     "orbstack",
+			IP:         "192.0.2.10",
+			OS:         "linux",
+			HasDisplay: false,
+		}},
+	}}
+	tart := &fakeVMProv{
+		fakeProv: fakeProv{
+			name:  "tart",
+			avail: false,
+			ws: []Workload{{
+				ID:         "tart/vm/mhbtest-vm",
+				Name:       "mhbtest-vm",
+				Kind:       KindVM,
+				Engine:     "tart",
+				IP:         "192.0.2.20",
+				OS:         "macos",
+				HasDisplay: true,
+			}},
+		},
+		info: VMEngineInfo{
+			Engine:           "tart",
+			Label:            "Tart",
+			Available:        false,
+			Reason:           "tart not installed",
+			Presets:          []VMPreset{{ID: "macos", Label: "macOS", OS: "macos", Source: "ghcr.io/example/macos", DefaultCPU: 4, DefaultMemoryMB: 4096, DefaultDiskGB: 50}},
+			AllowCustom:      true,
+			SupportsBridge:   true,
+			BridgeInterfaces: []string{"en0"},
+		},
+		display: DisplaySpec{Addr: "127.0.0.1:5900", Password: "secret"},
+	}
+
+	reg := NewRegistry(orb, tart)
+
+	creators := reg.VMCreators()
+	if len(creators) != 1 || creators[0] != VMCreator(tart) {
+		t.Fatalf("VMCreators() = %v, want only tart", creators)
+	}
+
+	got, ok := reg.VMCreator("tart")
+	if !ok || got != VMCreator(tart) {
+		t.Fatalf("VMCreator(tart) = %v, %v; want tart, true", got, ok)
+	}
+	if _, ok := reg.VMCreator("orbstack"); ok {
+		t.Fatal("VMCreator(orbstack) = true, want false")
+	}
+	if _, ok := reg.VMCreator("missing"); ok {
+		t.Fatal("VMCreator(missing) = true, want false")
+	}
+
+	// Empty registry returns non-nil empty slice.
+	if empty := NewRegistry().VMCreators(); empty == nil || len(empty) != 0 {
+		t.Fatalf("NewRegistry().VMCreators() = %#v, want empty non-nil slice", empty)
+	}
+
+	// Snapshot keeps workloads from available orbstack when tart is unavailable.
+	sts, ws, err := reg.Snapshot(context.Background())
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if len(sts) != 2 || !sts[0].Available || sts[1].Available {
+		t.Fatalf("sts = %+v", sts)
+	}
+	if len(ws) != 1 || ws[0].ID != "orbstack/container/1" {
+		t.Fatalf("ws = %+v, want only orbstack workload", ws)
+	}
+}

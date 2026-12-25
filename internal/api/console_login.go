@@ -114,6 +114,12 @@ func (s *server) planLogin(ctx context.Context, p engine.Provider, wl engine.Wor
 				return consolelogin.CheckHash(e, user, pass)
 			}}
 		}
+	case engine.KindVM:
+		if e, ok := logins.Get(consolelogin.VMKey(wl.Name)); ok && e.Hash != "" {
+			return loginPlan{method: loginConsole, limitPrefix: "console:", check: func(user, pass string) bool {
+				return consolelogin.CheckHash(e, user, pass)
+			}}
+		}
 	}
 	return loginPlan{method: loginPanel, check: s.opts.Auth.Check}
 }

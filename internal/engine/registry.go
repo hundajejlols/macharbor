@@ -144,3 +144,26 @@ func (r *Registry) Projects() (Projects, bool) {
 	}
 	return nil, false
 }
+
+// VMCreators returns all registered providers that can create VMs (never nil).
+func (r *Registry) VMCreators() []VMCreator {
+	out := []VMCreator{}
+	for _, p := range r.providers {
+		if c, ok := p.(VMCreator); ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// VMCreator returns the registered VMCreator provider with the given engine name.
+func (r *Registry) VMCreator(name string) (VMCreator, bool) {
+	for _, p := range r.providers {
+		if p.Name() == name {
+			if c, ok := p.(VMCreator); ok {
+				return c, true
+			}
+		}
+	}
+	return nil, false
+}

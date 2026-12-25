@@ -44,12 +44,13 @@
 <dialog bind:this={dialog} aria-labelledby="del-title" oncancel={cancel} onclose={() => onclose?.()}>
   <form onsubmit={submit}>
     <div class="hd">
-      <h2 id="del-title">Delete {BACKUP_KIND[workload.kind] || 'object'} “{workload.name}”?</h2>
+      <h2 id="del-title">Delete {workload.kind === 'vm' ? 'virtual machine' : (BACKUP_KIND[workload.kind] || 'object')} “{workload.name}”?</h2>
     </div>
     <div class="bd">
       <p class="desc">
         This cannot be undone.
         {#if workload.kind === 'machine'}The machine's disk and all its data will be deleted.
+        {:else if workload.kind === 'vm'}The virtual machine and its disk will be deleted.
         {:else if project}All its containers will be deleted ({workload.items.map((w) => w.name).join(', ')}), and its compose file if you created the project in MacHarbor. Volumes, folders and backups stay.
         {:else}The container will be deleted. Volumes, folders and backups stay.{/if}
       </p>

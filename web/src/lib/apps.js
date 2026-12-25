@@ -3,7 +3,9 @@
 import { hasStats, workloadSample } from './detail.js';
 import { parsePorts } from './format.js';
 import { detailHref, projectHref } from './match.js';
+import { engineName } from './overview.js';
 import { compareWorkloads, matchesQuery } from './tree.js';
+import { vmOSLabel } from './vms.js';
 
 export function buildApps(workloads) {
   const byID = new Map();
@@ -73,6 +75,7 @@ export function mainAction(app) {
   const port = mainPort(app);
   if (port?.live) return 'open';
   if (appCanRun(app, 'start')) return 'start';
+  if (app.kind === 'vm' && app.items[0]?.hasDisplay) return 'display';
   return app.items.length === 1 ? 'console' : 'details';
 }
 
@@ -88,12 +91,20 @@ export function filterApps(apps, query) {
   return apps.filter((a) => a.items.some((w) => matchesQuery(w, q) || (q && tcpPorts(w).some((p) => String(p).includes(q)))));
 }
 
+function vmPartsLine(w) {
+  const os = vmOSLabel(w?.os);
+  const eng = w?.engine ? engineName(w.engine) : '';
+  let label = os ? `${os} VM` : 'Virtual machine';
+  if (eng) label += ` (${eng})`;
+  return w?.ip ? `${label} · ${w.ip}` : label;
+}
+
 // partsLine is the line under the name of an app: its containers, when the name
 // does not tell them, and its TCP ports besides the main one.
 export function partsLine({ kind, name, items }, port) {
   const others = [...new Set(items.flatMap(tcpPorts))].filter((p) => p !== port).sort((a, b) => a - b);
   const names = items.map((w) => w.name).join(', ');
-  const what = kind === 'machine' ? 'Linux machine' : names === name ? '' : names;
+  const what = kind === 'machine' ? 'Linux machine' : kind === 'vm' ? vmPartsLine(items[0]) : names === name ? '' : names;
   const also = others.length ? `${others.length === 1 ? 'port' : 'ports'} ${others.join(', ')}` : '';
   return what && also ? `${what}; also ${also}` : what || (also && `Also ${also}`);
 }

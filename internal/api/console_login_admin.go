@@ -57,6 +57,10 @@ func (s *server) lookupConsoleLogin(wl engine.Workload) (e consolelogin.Entry, s
 		if e, ok = logins.Get(consolelogin.MachineKey(wl.Name)); ok {
 			return e, "machine", "", e.Mode == consolelogin.ModeLinux
 		}
+	case engine.KindVM:
+		if e, ok = logins.Get(consolelogin.VMKey(wl.Name)); ok {
+			return e, "vm", "", e.Hash != ""
+		}
 	}
 	return consolelogin.Entry{}, "", "", false
 }
@@ -68,6 +72,8 @@ func ownConsoleKey(wl engine.Workload) (string, bool) {
 		return consolelogin.ContainerKey(wl.Name), true
 	case engine.KindMachine:
 		return consolelogin.MachineKey(wl.Name), true
+	case engine.KindVM:
+		return consolelogin.VMKey(wl.Name), true
 	}
 	return "", false
 }

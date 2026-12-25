@@ -24,6 +24,13 @@ describe('listRows', () => {
     expect(box).toMatchObject({ about: 'Docker container, running', icon: 'box', on: true, note: '' });
     expect(lab).toMatchObject({ about: 'Linux machine, stopped', icon: 'monitor', on: false, note: 'Stopped' });
     expect(listRows([w('x', 'x', 'container', { state: 'paused' })], at('overview'))[0]).toMatchObject({ on: false, note: 'Paused' });
+    expect(listRows([w('v1', 'macos-lab', 'vm', { vmid: 115 })], at('overview'))[0]).toMatchObject({
+      about: 'Virtual machine, running',
+      icon: 'display',
+      on: true,
+      note: '',
+      href: '/w/v1',
+    });
     expect(listRows([w('x', 'x', 'odd', { state: 'odd' })], at('overview'))[0]).toMatchObject({ about: 'Object, unknown', icon: 'box', note: 'Unknown' });
   });
   it('marks every container of an open project, and one row for an open container', () => {
@@ -68,5 +75,13 @@ describe('matchesQuery', () => {
   it('does not match "0" when vmid is 0 or missing', () => {
     expect(matchesQuery(w('c1', 'nginx', 'container', { vmid: 0 }), '0')).toBe(false);
     expect(matchesQuery(w('c2', 'nginx', 'container'), '0')).toBe(false);
+  });
+
+  it('matches VMs by IP address and OS', () => {
+    const vm = w('v1', 'mhbtest-box', 'vm', { vmid: 115, ip: '192.0.2.10', os: 'darwin' });
+    expect(matchesQuery(vm, '192.0.2.10')).toBe(true);
+    expect(matchesQuery(vm, 'darwin')).toBe(true);
+    expect(matchesQuery(vm, 'macos')).toBe(true);
+    expect(matchesQuery(vm, '192.0.2.99')).toBe(false);
   });
 });

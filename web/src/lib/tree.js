@@ -1,6 +1,7 @@
 // The left list, and how workloads are named, sorted and filtered.
 import { STATE_LABEL } from './format.js';
 import { detailHref, projectHref } from './match.js';
+import { vmOSLabel } from './vms.js';
 
 export function compareWorkloads(a, b) {
   const av = a?.vmid > 0 ? a.vmid : 0;
@@ -17,10 +18,14 @@ export function matchesQuery(w, query) {
   const q = (query || '').trim().toLowerCase();
   if (!q) return true;
   const vmid = w.vmid > 0 ? String(w.vmid) : '';
-  return [vmid, w.name, w.image, w.composeProject].some((s) => s && String(s).toLowerCase().includes(q));
+  return [vmid, w.name, w.image, w.composeProject, w.ip, w.os, vmOSLabel(w.os)].some((s) => s && String(s).toLowerCase().includes(q));
 }
 
-const KIND = { container: { icon: 'box', label: 'Docker container' }, machine: { icon: 'monitor', label: 'Linux machine' } };
+const KIND = {
+  container: { icon: 'box', label: 'Docker container' },
+  machine: { icon: 'monitor', label: 'Linux machine' },
+  vm: { icon: 'display', label: 'Virtual machine' },
+};
 
 // listRows is the left list: every container and machine by number. A container
 // of a Compose project opens the project. current is the value of aria-current.

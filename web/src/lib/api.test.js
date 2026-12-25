@@ -238,3 +238,39 @@ describe('backup calls', () => {
     ]);
   });
 });
+
+describe('VM and display calls', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setCsrf('');
+  });
+
+  it('uses the VM and display endpoints', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+    setCsrf('tok-vm');
+
+    await api.vmEngines();
+    await api.createVM({ engine: 'tart', name: 'mhbtest-vm', source: 'ghcr.io/cirruslabs/ubuntu:latest', cpu: 2, memoryMB: 4096, diskGB: 20 });
+    await api.vmJob();
+    await api.cancelVMJob('vmjob-1');
+    await api.displayTicket('tart/vm/mhbtest-vm');
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url, init.headers['X-CSRF-Token'], init.body && JSON.parse(init.body)])).toEqual([
+      ['GET', '/api/vms/engines', undefined, undefined],
+      ['POST', '/api/vms', 'tok-vm', { engine: 'tart', name: 'mhbtest-vm', source: 'ghcr.io/cirruslabs/ubuntu:latest', cpu: 2, memoryMB: 4096, diskGB: 20 }],
+      ['GET', '/api/vms/jobs', undefined, undefined],
+      ['POST', '/api/vms/jobs/vmjob-1/cancel', 'tok-vm', undefined],
+      ['POST', '/api/workloads/tart/vm/mhbtest-vm/display-ticket', 'tok-vm', undefined],
+    ]);
+  });
+
+  it('builds WebSocket display URLs with encoded ticket', () => {
+    expect(api.displayURL('tart/vm/mhbtest-vm', 'abc+123/=', { protocol: 'https:', host: 'mac.local:8443' })).toBe(
+      'wss://mac.local:8443/api/workloads/tart/vm/mhbtest-vm/display?ticket=abc%2B123%2F%3D',
+    );
+    expect(api.displayURL('tart/vm/my vm', 'tok', { protocol: 'http:', host: 'localhost:8080' })).toBe(
+      'ws://localhost:8080/api/workloads/tart/vm/my%20vm/display?ticket=tok',
+    );
+  });
+});

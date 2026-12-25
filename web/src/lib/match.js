@@ -5,6 +5,7 @@ const STATIC = {
   '/new/container': 'create-container',
   '/new/compose': 'create-compose',
   '/new/machine': 'create-machine',
+  '/new/vm': 'create-vm',
 };
 
 export function match(pathname) {

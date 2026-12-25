@@ -22,8 +22,8 @@ import (
 // own Linux login.
 const ModeLinux = "linux"
 
-// Entry is one stored console login. Containers and compose projects carry a
-// bcrypt Hash; machines carry Mode "linux" and no hash.
+// Entry is one stored console login. Containers, compose projects, and VMs
+// carry a bcrypt Hash; machines carry Mode "linux" and no hash.
 type Entry struct {
 	User string `json:"user"`
 	Hash string `json:"hash,omitempty"`
@@ -38,6 +38,9 @@ func ComposeKey(project string) string { return "compose:" + project }
 
 // MachineKey is the store key for a machine.
 func MachineKey(name string) string { return "machine:" + name }
+
+// VMKey is the store key for a virtual machine.
+func VMKey(name string) string { return "vm:" + name }
 
 var userRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 

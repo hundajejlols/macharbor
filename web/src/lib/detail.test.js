@@ -15,8 +15,16 @@ describe('detailTabs', () => {
       { value: 'console', label: 'Console' },
     ]);
   });
+  it('offers Summary, Display, Console and Logs for VMs', () => {
+    expect(detailTabs({ kind: 'vm' })).toEqual([
+      { value: 'summary', label: 'Summary' },
+      { value: 'display', label: 'Display' },
+      { value: 'console', label: 'Console' },
+      { value: 'logs', label: 'Logs' },
+    ]);
+  });
   it('offers only Summary for unknown kinds', () => {
-    expect(detailTabs({ kind: 'vm' })).toEqual([{ value: 'summary', label: 'Summary' }]);
+    expect(detailTabs({ kind: 'other' })).toEqual([{ value: 'summary', label: 'Summary' }]);
     expect(detailTabs(undefined)).toEqual([{ value: 'summary', label: 'Summary' }]);
   });
 });
@@ -52,9 +60,11 @@ describe('workloadSample', () => {
   it('records a stopped container as zero, like the server', () => {
     expect(workloadSample({ kind: 'container', state: 'stopped', cpuPercent: 0, memBytes: 0 })).toEqual({ cpu: 0, mem: 0 });
   });
-  it('has no samples for Linux machines, running or stopped', () => {
+  it('has no samples for Linux machines or VMs, running or stopped', () => {
     expect(workloadSample({ kind: 'machine', state: 'running', hasStats: true, cpuPercent: 1, memBytes: 10 })).toBe(null);
     expect(workloadSample({ kind: 'machine', state: 'stopped' })).toBe(null);
+    expect(workloadSample({ kind: 'vm', state: 'running', hasStats: false })).toBe(null);
+    expect(workloadSample({ kind: 'vm', state: 'stopped' })).toBe(null);
   });
   it('is null when the stats are unknown (a gap, not a zero)', () => {
     // running container whose `docker stats` failed, even with a memory figure

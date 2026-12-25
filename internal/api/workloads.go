@@ -110,9 +110,13 @@ func (s *server) provider(w http.ResponseWriter, id string) (engine.Provider, bo
 }
 
 func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
-	id, action := splitAction(r.PathValue("id"), "start", "stop", "restart")
+	id, action := splitAction(r.PathValue("id"), "start", "stop", "restart", "display-ticket")
 	if action == "" {
 		writeErrMsg(w, http.StatusNotFound, "Action not found")
+		return
+	}
+	if action == "display-ticket" {
+		s.handleDisplayTicket(w, r, id)
 		return
 	}
 	p, ok := s.provider(w, id)
@@ -168,12 +172,12 @@ func (s *server) handlePut(w http.ResponseWriter, r *http.Request) {
 	s.handleConsoleLoginSet(w, r, id)
 }
 
-// handleGet serves GET /api/workloads/<id>/logs, /details, /console and
-// /console-login.
+// handleGet serves GET /api/workloads/<id>/logs, /details, /console,
+// /console-login, and /display.
 func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
-	id, action := splitAction(r.PathValue("id"), "logs", "details", "console", "console-login")
-	if action == "console-login" && !validID(id) {
-		action = "" // a workload named console-login, not the action
+	id, action := splitAction(r.PathValue("id"), "logs", "details", "console", "console-login", "display")
+	if (action == "console-login" || action == "display") && !validID(id) {
+		action = "" // a workload named console-login or display, not the action
 	}
 	switch action {
 	case "console-login":
@@ -190,6 +194,8 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeDetails(ctx, w, p, []string{id})
 	case "console":
 		s.handleConsole(w, r, id)
+	case "display":
+		s.handleDisplay(w, r, id)
 	default:
 		writeErrMsg(w, http.StatusNotFound, "Action not found")
 	}
@@ -252,6 +258,8 @@ func (s *server) forgetter(ctx context.Context, ids []string) func() {
 				key = consolelogin.ContainerKey(w.Name)
 			case engine.KindMachine:
 				key = consolelogin.MachineKey(w.Name)
+			case engine.KindVM:
+				key = consolelogin.VMKey(w.Name)
 			}
 			if key != "" {
 				if err := s.opts.ConsoleLogins.Delete(key); err != nil {
