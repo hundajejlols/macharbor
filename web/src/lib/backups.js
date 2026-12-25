@@ -71,3 +71,18 @@ export function autoSummary({ running, last }) {
   if (last.done === 0 && problems === 0) return 'nothing was running';
   return `${last.done} backed up` + (problems ? `, ${count(problems, 'problem')}` : '');
 }
+
+// appHistory lists the backups of one app, newest first: { when, backup }, and
+// { when, label, error } for the last daily run when it did not back up the app.
+// Older failures are not stored.
+export function appHistory(list, { kind, name }) {
+  if (!list) return [];
+  const mine = (x) => x.kind === kind && x.name === name;
+  const out = list.backups.filter(mine).map((backup) => ({ when: backup.created, backup }));
+  const last = list.auto.last;
+  for (const p of last?.problems ?? []) {
+    // Runs saved by 0.3.0 do not say whether the app was backed up.
+    if (mine(p) && p.outcome !== 'backedUp') out.push({ when: last.started, label: p.outcome === 'missed' ? 'Failed' : 'Problem', error: p.error });
+  }
+  return out.sort((a, b) => new Date(b.when) - new Date(a.when));
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendSample, axisTicks, chartPaths, formatValue, gapBuckets, lastValue, niceMax, seriesFilled, seriesMax, seriesStroke, timeLabel, lineNames } from './chart.js';
+import { appendSample, axisTicks, chartPaths, formatValue, gapBuckets, lastValue, lineNames, niceMax, seriesFilled, seriesMax, seriesStroke, sumPoints, timeLabel } from './chart.js';
 
 const GB = 1024 ** 3;
 const KB = 1024;
@@ -278,5 +278,25 @@ describe('lineNames', () => {
   });
   it('leaves lines without a name out', () => {
     expect(lineNames([{ text: '', y: 50 }], box)).toEqual([]);
+  });
+});
+
+describe('sumPoints', () => {
+  const r = (step, ...pts) => ({ step, points: pts.map(([t, cpu]) => ({ t, avg: cpu === null ? null : { cpu, mem: 10 }, max: cpu === null ? null : { cpu: 99, mem: 99 } })) });
+  it('adds up the averages of the same moment', () => {
+    expect(sumPoints([r(10, [0, 1], [10, 2]), r(10, [0, 3], [10, 4])])).toEqual({ step: 10, points: [{ t: 0, avg: { cpu: 4, mem: 20 }, max: null }, { t: 10, avg: { cpu: 6, mem: 20 }, max: null }] });
+  });
+  it('is a gap only where nothing is known', () => {
+    expect(sumPoints([r(10, [0, null], [10, 2]), r(10, [0, null], [10, null])]).points.map((p) => p.avg?.cpu ?? null)).toEqual([null, 2]);
+  });
+  it('lines up answers that came one step apart', () => {
+    expect(sumPoints([r(10, [0, 1], [10, 1]), r(10, [10, 5], [20, 5])]).points.map((p) => [p.t, p.avg.cpu])).toEqual([[10, 6], [20, 5]]);
+  });
+});
+
+describe('niceMax of percent', () => {
+  it('goes above 100 for work on several cores', () => {
+    expect(niceMax(100, '%')).toBe(100);
+    expect(niceMax(130, '%')).toBe(160);
   });
 });

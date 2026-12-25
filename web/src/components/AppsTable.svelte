@@ -80,7 +80,7 @@
             {:else}
               <a href={app.href} use:link><Icon name="layers" />Containers</a>
             {/if}
-            {#if app.kind !== 'compose'}<button class="del" type="button" disabled={!!busy} onclick={() => ondelete(only)}>Delete</button>{/if}
+            <button class="del" type="button" disabled={!!busy} onclick={() => ondelete(app.kind === 'compose' ? app : only)}><Icon name="trash" />Delete</button>
           </Menu>
           {#if busy}<span class="sr-only" role="status">{ACTIONS[busy].label}: in progress</span>{/if}
         </td>

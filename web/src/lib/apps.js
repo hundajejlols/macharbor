@@ -1,6 +1,6 @@
 // Apps: what the overview lists. A Compose project is one app, and so is each
 // other container and machine.
-import { hasStats } from './detail.js';
+import { hasStats, workloadSample } from './detail.js';
 import { parsePorts } from './format.js';
 import { detailHref, projectHref } from './match.js';
 import { compareWorkloads, matchesQuery } from './tree.js';
@@ -24,6 +24,13 @@ function readings(items) {
   if (on.length === 0 || !on.every(hasStats)) return { cpu: null, mem: null };
   const sum = (field) => on.reduce((n, w) => n + (w[field] || 0), 0);
   return { cpu: sum('cpuPercent'), mem: sum('memBytes') };
+}
+
+// appSample is the live value of an app for the hour chart, or null.
+export function appSample({ items }) {
+  const all = items.map(workloadSample);
+  if (all.includes(null)) return null;
+  return all.reduce((sum, s) => ({ cpu: sum.cpu + s.cpu, mem: sum.mem + s.mem }), { cpu: 0, mem: 0 });
 }
 
 // stateLabel names an exception; '' for an app that simply runs.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,6 +43,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/workloads/{id...}", s.handlePut)
 	mux.HandleFunc("DELETE /api/workloads/{id...}", s.handleRemove)
 	mux.HandleFunc("POST /api/projects/{name}/{action}", s.handleProjectAction)
+	mux.HandleFunc("GET /api/projects/{name}", s.handleProjectGet)
+	mux.HandleFunc("DELETE /api/projects/{name}", s.handleProjectRemove)
 	mux.HandleFunc("POST /api/containers", s.handleCreateContainer)
 	mux.HandleFunc("POST /api/compose", s.handleCreateCompose)
 	mux.HandleFunc("POST /api/machines", s.handleCreateMachine)
@@ -146,23 +149,12 @@ func (s *server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
 	defer cancel()
-	// Learn the name and kind first: console login and VMID are keyed by name.
-	consoleKey, vmidKey := s.keysFor(ctx, p, id)
+	forget := s.forgetter(ctx, []string{id})
 	if err := p.Remove(ctx, id); err != nil {
 		writeError(w, err)
 		return
 	}
-	if consoleKey != "" {
-		if err := s.opts.ConsoleLogins.Delete(consoleKey); err != nil {
-			slog.Error("delete console login", "key", consoleKey, "err", err)
-		}
-	}
-	if s.opts.VMIDs != nil && vmidKey != "" {
-		if err := s.opts.VMIDs.Delete(vmidKey); err != nil {
-			slog.Error("delete vmid", "key", vmidKey, "err", err)
-		}
-	}
-	s.opts.Metrics.Forget(id)
+	forget()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -176,9 +168,10 @@ func (s *server) handlePut(w http.ResponseWriter, r *http.Request) {
 	s.handleConsoleLoginSet(w, r, id)
 }
 
-// handleGet serves GET /api/workloads/<id>/logs, /console and /console-login.
+// handleGet serves GET /api/workloads/<id>/logs, /details, /console and
+// /console-login.
 func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
-	id, action := splitAction(r.PathValue("id"), "logs", "console", "console-login")
+	id, action := splitAction(r.PathValue("id"), "logs", "details", "console", "console-login")
 	if action == "console-login" && !validID(id) {
 		action = "" // a workload named console-login, not the action
 	}
@@ -187,6 +180,14 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		s.handleConsoleLoginGet(w, r, id)
 	case "logs":
 		s.handleLogs(w, r, id)
+	case "details":
+		p, ok := s.provider(w, id)
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
+		defer cancel()
+		writeDetails(ctx, w, p, []string{id})
 	case "console":
 		s.handleConsole(w, r, id)
 	default:
@@ -227,27 +228,46 @@ func (s *server) creator(w http.ResponseWriter) (engine.Creator, bool) {
 	return c, ok
 }
 
-// keysFor returns the console login key and VMID key of workload id
-// ("" when absent or lookup fails) in a single List call.
-func (s *server) keysFor(ctx context.Context, p engine.Provider, id string) (consoleKey, vmidKey string) {
-	ws, err := p.List(ctx)
-	if err != nil {
-		slog.Warn("workload key lookup failed", "workload", id, "err", err)
-		return "", ""
-	}
-	for _, w := range ws {
-		if w.ID != id {
-			continue
+// forgetter looks up workloads that are about to be deleted, and returns a
+// function that drops what is stored about them. The lookup comes first, because
+// console logins and VMIDs are stored by name.
+func (s *server) forgetter(ctx context.Context, ids []string) func() {
+	var gone []engine.Workload
+	if p, err := s.reg.Provider(ids[0]); err == nil {
+		ws, err := p.List(ctx)
+		if err != nil {
+			slog.Warn("workload key lookup failed", "workloads", ids, "err", err)
 		}
-		switch w.Kind {
-		case engine.KindContainer:
-			consoleKey = consolelogin.ContainerKey(w.Name)
-		case engine.KindMachine:
-			consoleKey = consolelogin.MachineKey(w.Name)
+		for _, w := range ws {
+			if slices.Contains(ids, w.ID) {
+				gone = append(gone, w)
+			}
 		}
-		return consoleKey, vmid.Key(w.Engine, w.Kind, w.Name)
 	}
-	return "", ""
+	return func() {
+		for _, w := range gone {
+			key := ""
+			switch w.Kind {
+			case engine.KindContainer:
+				key = consolelogin.ContainerKey(w.Name)
+			case engine.KindMachine:
+				key = consolelogin.MachineKey(w.Name)
+			}
+			if key != "" {
+				if err := s.opts.ConsoleLogins.Delete(key); err != nil {
+					slog.Error("delete console login", "key", key, "err", err)
+				}
+			}
+			if s.opts.VMIDs != nil {
+				if err := s.opts.VMIDs.Delete(vmid.Key(w.Engine, w.Kind, w.Name)); err != nil {
+					slog.Error("delete vmid", "workload", w.Name, "err", err)
+				}
+			}
+		}
+		for _, id := range ids {
+			s.opts.Metrics.Forget(id)
+		}
+	}
 }
 
 // consoleLoginReq is the optional "console" object of create requests.

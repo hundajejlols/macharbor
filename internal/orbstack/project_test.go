@@ -3,9 +3,12 @@ package orbstack
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
@@ -92,5 +95,120 @@ func TestProjectActions(t *testing.T) {
 		if err := run(context.Background(), "--all"); !errors.Is(err, engine.ErrNotFound) {
 			t.Errorf("%s --all: %v, want ErrNotFound", action, err)
 		}
+	}
+}
+
+const detailsCmd = `docker --context orbstack inspect --type container --format {"created":{{json .Created}},"started":{{json .State.StartedAt}},"running":{{json .State.Running}},"mounts":{{json .Mounts}}} `
+
+func TestDetailsOfAProject(t *testing.T) {
+	f := execx.NewFake()
+	f.Set(detailsCmd+"aaa bbb ccc", []byte(`{"created":"2026-10-03T10:00:00.5Z","started":"2026-12-01T08:00:00Z","running":true,"mounts":[{"Type":"bind","Source":"/srv/b"},{"Type":"volume","Source":"/var/lib/x"},{"Type":"bind","Source":"/srv/a"}]}
+{"created":"2026-10-02T10:00:00Z","started":"2026-12-13T08:00:00Z","running":true,"mounts":[{"Type":"bind","Source":"/srv/a"}]}
+{"created":"2026-10-04T10:00:00Z","started":"2026-12-20T08:00:00Z","running":false,"mounts":null}
+`), nil)
+	d, err := New(f, "", "", t.TempDir()).Details(context.Background(), []string{"orbstack/container/aaa", "orbstack/container/bbb", "orbstack/container/ccc"})
+	want := engine.Details{
+		Created:   time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC),
+		StartedAt: time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC), // the last start of one that runs
+		Folders:   []string{"/srv/a", "/srv/b"},
+	}
+	if err != nil || !reflect.DeepEqual(d, want) {
+		t.Errorf("%+v, %v; want %+v", d, err, want)
+	}
+}
+
+func TestDetailsOfAStoppedContainer(t *testing.T) {
+	f := execx.NewFake()
+	f.Set(detailsCmd+"aaa", []byte(`{"created":"2026-10-03T10:00:00Z","started":"2026-12-01T08:00:00Z","running":false,"mounts":[]}`), nil)
+	d, err := New(f, "", "", t.TempDir()).Details(context.Background(), []string{"orbstack/container/aaa"})
+	if err != nil || !d.StartedAt.IsZero() || d.Folders == nil {
+		t.Errorf("%+v, %v", d, err)
+	}
+}
+
+func TestDetailsRefusesOtherIDs(t *testing.T) {
+	f := execx.NewFake()
+	p := New(f, "", "", t.TempDir())
+	if _, err := p.Details(context.Background(), []string{"orbstack/machine/dev"}); !errors.Is(err, engine.ErrUnsupported) {
+		t.Errorf("machine: %v", err)
+	}
+	for _, ids := range [][]string{{"orbstack/container/--all"}, {}} {
+		if _, err := p.Details(context.Background(), ids); !errors.Is(err, engine.ErrNotFound) {
+			t.Errorf("%q: %v", ids, err)
+		}
+	}
+	if len(f.Calls) != 0 {
+		t.Errorf("calls %q", f.Calls)
+	}
+}
+
+const downCmd = "docker --context orbstack compose -p web down --remove-orphans"
+
+func removableProject(t *testing.T) (p *Provider, f *execx.FakeRunner, file string) {
+	f = execx.NewFake()
+	f.Set(psCmd, nil, nil)
+	f.Set(downCmd, nil, nil)
+	dir := t.TempDir()
+	file = filepath.Join(dir, "web", "compose.yaml")
+	if err := os.Mkdir(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("services: {}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return New(f, "", "", dir), f, file
+}
+
+func TestRemoveProjectFreesItsName(t *testing.T) {
+	p, f, file := removableProject(t)
+	if err := p.RemoveProject(context.Background(), "web"); err != nil || countCalls(f, downCmd) != 1 {
+		t.Fatalf("%v, calls %q", err, f.Calls)
+	}
+	if _, err := os.Stat(filepath.Dir(file)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the project folder is still there: %v", err)
+	}
+}
+
+// A compose file may use ./data, which is inside the project folder.
+func TestRemoveProjectKeepsData(t *testing.T) {
+	p, _, file := removableProject(t)
+	data := filepath.Join(filepath.Dir(file), "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RemoveProject(context.Background(), "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(data); err != nil {
+		t.Error("data was deleted:", err)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the compose file still blocks the name:", err)
+	}
+}
+
+func TestRemoveProjectKeepsTheFileWhenItFails(t *testing.T) {
+	left := []byte(`{"ID":"aaa","Names":"web-1","State":"running","Labels":"com.docker.compose.project=web"}`)
+	for name, prepare := range map[string]func(*execx.FakeRunner){
+		"down fails":      func(f *execx.FakeRunner) { f.Set(downCmd, nil, &execx.ExitError{Code: 1, Stderr: "boom"}) },
+		"containers left": func(f *execx.FakeRunner) { f.Set(psCmd, left, nil) },
+	} {
+		p, f, file := removableProject(t)
+		prepare(f)
+		if err := p.RemoveProject(context.Background(), "web"); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	p, f, _ := removableProject(t)
+	for _, bad := range []string{"", "..", "../web", "--all"} {
+		if err := p.RemoveProject(context.Background(), bad); !errors.Is(err, engine.ErrNotFound) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if len(f.Calls) != 0 {
+		t.Errorf("calls %q", f.Calls)
 	}
 }

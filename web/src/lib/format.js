@@ -89,8 +89,6 @@ export function parsePorts(ports) {
   return out;
 }
 
-export const KIND_LABEL = { container: 'container', machine: 'Linux machine', vm: 'VM' };
-
 export const STATE_LABEL = {
   running: 'running',
   stopped: 'stopped',

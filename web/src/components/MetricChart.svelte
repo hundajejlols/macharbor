@@ -1,10 +1,17 @@
 <script module>
   import { api } from '../lib/api.js';
+  import { sumPoints } from '../lib/chart.js';
 
   // Charts of one target ask for the same data at the same moment; share
   // the request while it is in flight.
   const inflight = new Map();
+  // target may name several workloads, separated by commas: they are added up.
   function load(target, range) {
+    const ids = target.split(',');
+    return ids.length === 1 ? loadOne(target, range) : Promise.all(ids.map((id) => loadOne(id, range))).then(sumPoints);
+  }
+
+  function loadOne(target, range) {
     const key = `${target}|${range}`;
     let p = inflight.get(key);
     if (!p) {

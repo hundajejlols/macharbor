@@ -488,6 +488,31 @@ textarea.input {
   white-space: nowrap;
 }
 
+/* A part of a page that opens */
+summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  font-size: 15px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary .icon {
+  margin-left: -4px;
+  color: var(--text-3);
+}
+
+details[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
 .charts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -532,5 +557,8 @@ textarea.input {
   .icon-btn {
     width: 44px;
     height: 44px;
+  }
+  summary {
+    min-height: 44px;
   }
 }

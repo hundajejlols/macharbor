@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appCanRun, appPorts, buildApps, filterApps, mainAction, mainPort, partsLine, stateLabel } from './apps.js';
+import { appCanRun, appPorts, appSample, buildApps, filterApps, mainAction, mainPort, partsLine, stateLabel } from './apps.js';
 
 const c = (name, more = {}) => ({ id: `orbstack/container/${name}`, name, kind: 'container', state: 'running', ports: [], composeProject: '', image: 'i', ...more });
 const photos = [
@@ -140,5 +140,16 @@ describe('appPorts', () => {
   });
   it('leaves out UDP ports', () => {
     expect(appPorts({ items: [{ state: 'running', ports: ['0.0.0.0:53->53/udp'] }] })).toEqual([]);
+  });
+});
+
+describe('appSample', () => {
+  const run = (cpuPercent, memBytes) => ({ kind: 'container', state: 'running', hasStats: true, cpuPercent, memBytes });
+  it('adds up the containers; a stopped one uses nothing', () => {
+    expect(appSample({ items: [run(1, 10), run(2, 20), { kind: 'container', state: 'stopped' }] })).toEqual({ cpu: 3, mem: 30 });
+  });
+  it('is unknown when one of them is unknown', () => {
+    expect(appSample({ items: [run(1, 10), { ...run(0, 0), hasStats: false }] })).toBe(null);
+    expect(appSample({ items: [{ kind: 'machine', state: 'running' }] })).toBe(null);
   });
 });

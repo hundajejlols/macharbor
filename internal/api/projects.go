@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
+	"github.com/hundajejlols/macharbor/internal/consolelogin"
 	"github.com/hundajejlols/macharbor/internal/engine"
 )
 
@@ -25,19 +27,87 @@ func (s *server) handleProjectAction(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
 	defer cancel()
 	project := r.PathValue("name")
-	ids, err := p.ProjectContainers(ctx, project)
-	if err != nil {
-		writeError(w, err)
+	if _, ok := s.freeProject(ctx, w, p, project); !ok {
 		return
-	}
-	for _, id := range ids {
-		if s.inBackup(w, id) {
-			return
-		}
 	}
 	if err := run(ctx, project); err != nil {
 		writeError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// freeProject returns the containers of a project that no backup holds, or
+// answers the request itself.
+func (s *server) freeProject(ctx context.Context, w http.ResponseWriter, p engine.Projects, project string) ([]string, bool) {
+	ids, err := p.ProjectContainers(ctx, project)
+	if err != nil {
+		writeError(w, err)
+		return nil, false
+	}
+	for _, id := range ids {
+		if s.inBackup(w, id) {
+			return nil, false
+		}
+	}
+	return ids, true
+}
+
+// handleProjectRemove serves DELETE /api/projects/<name>.
+func (s *server) handleProjectRemove(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.reg.Projects()
+	if !ok {
+		writeError(w, engine.ErrUnsupported)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
+	defer cancel()
+	project := r.PathValue("name")
+	ids, ok := s.freeProject(ctx, w, p, project)
+	if !ok {
+		return
+	}
+	forget := s.forgetter(ctx, ids)
+	if err := p.RemoveProject(ctx, project); err != nil {
+		writeError(w, err)
+		return
+	}
+	forget()
+	if err := s.opts.ConsoleLogins.Delete(consolelogin.ComposeKey(project)); err != nil {
+		slog.Error("delete console login", "project", project, "err", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProjectGet serves GET /api/projects/<name>: the engine.Details of its
+// containers.
+func (s *server) handleProjectGet(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.reg.Projects()
+	if !ok {
+		writeError(w, engine.ErrUnsupported)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
+	defer cancel()
+	ids, err := p.ProjectContainers(ctx, r.PathValue("name"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeDetails(ctx, w, p, ids)
+}
+
+// writeDetails answers with the Details of containers; p is their provider.
+func writeDetails(ctx context.Context, w http.ResponseWriter, p any, ids []string) {
+	d, ok := p.(engine.Detailer)
+	if !ok {
+		writeError(w, engine.ErrUnsupported)
+		return
+	}
+	out, err := d.Details(ctx, ids)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

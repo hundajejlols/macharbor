@@ -130,12 +130,12 @@ function nice(x) {
 }
 
 // niceMax rounds the largest value up to an axis maximum that divides into
-// four round steps. Percent charts always go to 100; GB charts round in GB;
+// four round steps. Percent charts go to 100 at least; GB charts round in GB;
 // rate charts round in the binary unit of the value (KB/s, MB/s, …) and
 // span at least 1 KB/s.
 export function niceMax(value, unit) {
-  if (unit === '%') return 100;
   const v = Number.isFinite(value) && value > 0 ? value : 0;
+  if (unit === '%') return v <= 100 ? 100 : nice(v); // more than one core
   if (unit === 'GB') return v === 0 ? GB : Math.round(nice(v / GB) * GB * 1e6) / 1e6;
   if (v <= KB) return KB;
   let { div } = byteUnit(v);
@@ -201,6 +201,26 @@ export function appendSample(points, step, t, values) {
   for (let i = gaps; i >= 1; i--) added.push({ t: bucket - i * step, avg: null, max: null });
   added.push({ t: bucket, avg: { ...values }, max: { ...values } });
   return points.concat(added).slice(-n);
+}
+
+// sumPoints adds up the averages of several targets, for an app with more than
+// one container. There is no maximum: the sum of the maxima is not the maximum
+// of the sum. A moment is a gap only when nothing is known about it.
+export function sumPoints(results) {
+  const later = (a, b) => ((b.points[0]?.t ?? 0) > (a.points[0]?.t ?? 0) ? b : a);
+  const frame = results.reduce(later);
+  const byTime = results.map((r) => new Map(r.points.map((p) => [p.t, p.avg])));
+  const points = frame.points.map(({ t }) => {
+    let avg = null;
+    for (const m of byTime) {
+      for (const [field, v] of Object.entries(m.get(t) || {})) {
+        avg ??= {};
+        avg[field] = (avg[field] || 0) + v;
+      }
+    }
+    return { t, avg, max: null };
+  });
+  return { step: frame.step, points };
 }
 
 const TIME_FMT = {

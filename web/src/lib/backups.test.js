@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoSummary, backupTarget, canBackUp, defaultInclude, exists, finishedNotice, jobPercent, jobTitle, planBytes, TRIGGER_LABEL } from './backups.js';
+import { autoSummary, backupTarget, canBackUp, defaultInclude, exists, finishedNotice, jobPercent, jobTitle, planBytes, TRIGGER_LABEL, appHistory } from './backups.js';
 
 describe('backupTarget', () => {
   it('is the object itself', () => {
@@ -103,4 +103,32 @@ describe('autoSummary', () => {
 describe('TRIGGER_LABEL', () => {
   it('marks what the user did not make by hand', () =>
     expect(TRIGGER_LABEL).toEqual({ auto: 'automatic', 'before-restore': 'made before a restore' }));
+});
+
+describe('appHistory', () => {
+  const b = (id, name, created, kind = 'compose') => ({ id, name, kind, created, bytes: 1 });
+  const list = (problems, backups = [], started = '2026-12-25T03:00:00Z') => ({ backups, auto: { last: { started, problems } } });
+  const missed = { kind: 'compose', name: 'photos', error: 'No space.', outcome: 'missed' };
+
+  it('has the backups of one app, newest first', () => {
+    const all = [b('1', 'photos', '2026-12-23T03:00:00Z'), b('2', 'notes', '2026-12-24T03:00:00Z'), b('3', 'photos', '2026-12-24T03:00:00Z'), b('4', 'photos', '2026-12-24T04:00:00Z', 'container')];
+    expect(appHistory(list([], all), { kind: 'compose', name: 'photos' }).map((e) => e.backup.id)).toEqual(['3', '1']);
+  });
+  it('puts a backup that failed in the last daily run in its place', () => {
+    const all = [b('1', 'photos', '2026-12-24T03:00:00Z'), b('2', 'photos', '2026-12-25T09:00:00Z')];
+    expect(appHistory(list([missed], all), { kind: 'compose', name: 'photos' })).toEqual([
+      { when: '2026-12-25T09:00:00Z', backup: all[1] },
+      { when: '2026-12-25T03:00:00Z', label: 'Failed', error: 'No space.' },
+      { when: '2026-12-24T03:00:00Z', backup: all[0] },
+    ]);
+  });
+  it('does not call a run of 0.3.0 failed, and leaves out what was backed up', () => {
+    const of = (outcome) => appHistory(list([{ ...missed, outcome }]), { kind: 'compose', name: 'photos' }).map((e) => e.label);
+    expect(of(undefined)).toEqual(['Problem']);
+    expect(of('backedUp')).toEqual([]);
+  });
+  it('is empty while nothing is known', () => {
+    expect(appHistory(null, { kind: 'compose', name: 'x' })).toEqual([]);
+    expect(appHistory({ backups: [], auto: { last: null } }, { kind: 'compose', name: 'x' })).toEqual([]);
+  });
 });

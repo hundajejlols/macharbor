@@ -2,8 +2,15 @@ package orbstack
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"time"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
 )
@@ -46,13 +53,85 @@ func (p *Provider) RestartProject(ctx context.Context, project string) error {
 	return p.compose(ctx, project, "restart")
 }
 
+// RemoveProject deletes the containers and networks of a project, and the
+// compose file when the project was created here: the file would block the name.
+// Volumes stay, and so does everything else in the folder of the project.
+func (p *Provider) RemoveProject(ctx context.Context, project string) error {
+	if err := p.compose(ctx, project, "down", "--remove-orphans"); err != nil {
+		return err
+	}
+	left, err := p.c.composeProjectExists(ctx, project)
+	if err != nil {
+		return err
+	}
+	if left {
+		return engine.Conflict("Some containers of this project could not be deleted")
+	}
+	dir := filepath.Join(p.composeDir, project)
+	if err := os.Remove(filepath.Join(dir, "compose.yaml")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("delete the compose file: %w", err)
+	}
+	_ = os.Remove(dir) // fails (harmlessly) unless the folder is empty
+	return nil
+}
+
+const detailsFormat = `{"created":{{json .Created}},"started":{{json .State.StartedAt}},"running":{{json .State.Running}},"mounts":{{json .Mounts}}}`
+
+// Details implements engine.Detailer for containers.
+func (p *Provider) Details(ctx context.Context, ids []string) (engine.Details, error) {
+	args := []string{"inspect", "--type", "container", "--format", detailsFormat}
+	for _, id := range ids {
+		kind, native, err := route(id)
+		if err != nil {
+			return engine.Details{}, err
+		}
+		if kind != engine.KindContainer {
+			return engine.Details{}, engine.ErrUnsupported
+		}
+		args = append(args, native)
+	}
+	if len(ids) == 0 {
+		return engine.Details{}, engine.ErrNotFound
+	}
+	out, err := p.c.run(ctx, args...)
+	if err != nil {
+		return engine.Details{}, err
+	}
+	var d engine.Details
+	folders := map[string]bool{}
+	for _, line := range splitLines(out) {
+		var c struct {
+			Created, Started time.Time
+			Running          bool
+			Mounts           []struct{ Type, Source string }
+		}
+		if err := json.Unmarshal(line, &c); err != nil {
+			return engine.Details{}, fmt.Errorf("parse docker inspect: %w", err)
+		}
+		if d.Created.IsZero() || c.Created.Before(d.Created) {
+			d.Created = c.Created
+		}
+		if c.Running && c.Started.After(d.StartedAt) {
+			d.StartedAt = c.Started
+		}
+		for _, m := range c.Mounts {
+			if m.Type == "bind" {
+				folders[m.Source] = true
+			}
+		}
+	}
+	d.Folders = slices.AppendSeq([]string{}, maps.Keys(folders))
+	slices.Sort(d.Folders)
+	return d, nil
+}
+
 // compose runs a Docker Compose command on a whole project. Compose finds the
 // containers and their order by their labels, so the file is not needed. It
 // also succeeds for a project that does not exist: see ProjectContainers.
-func (p *Provider) compose(ctx context.Context, project, command string) error {
+func (p *Provider) compose(ctx context.Context, project string, command ...string) error {
 	if !projectRe.MatchString(project) {
 		return fmt.Errorf("%w: project %q", engine.ErrNotFound, project)
 	}
-	_, err := p.c.run(ctx, "compose", "-p", project, command)
+	_, err := p.c.run(ctx, append([]string{"compose", "-p", project}, command...)...)
 	return err
 }

@@ -1,13 +1,15 @@
 <script>
-  // Delete confirmation: the user must type the exact object name.
+  // Delete confirmation: the user must type the exact name. workload may also be
+  // a Compose project from buildApps.
   import { api } from '../lib/api.js';
-  import { KIND_LABEL } from '../lib/format.js';
+  import { BACKUP_KIND } from '../lib/backups.js';
 
   let { workload, onclose, ondeleted } = $props();
   let dialog;
   let typed = $state('');
   let busy = $state(false);
   let error = $state('');
+  const project = $derived(workload.kind === 'compose');
   const matches = $derived(typed === workload.name);
 
   $effect(() => {
@@ -21,7 +23,7 @@
     busy = true;
     error = '';
     try {
-      await api.remove(workload.id);
+      await (project ? api.removeProject(workload.name) : api.remove(workload.id));
       dialog.close();
       ondeleted?.(workload);
     } catch (err) {
@@ -42,12 +44,14 @@
 <dialog bind:this={dialog} aria-labelledby="del-title" oncancel={cancel} onclose={() => onclose?.()}>
   <form onsubmit={submit}>
     <div class="hd">
-      <h2 id="del-title">Delete {KIND_LABEL[workload.kind] || 'object'} “{workload.name}”?</h2>
+      <h2 id="del-title">Delete {BACKUP_KIND[workload.kind] || 'object'} “{workload.name}”?</h2>
     </div>
     <div class="bd">
       <p class="desc">
         This cannot be undone.
-        {#if workload.kind === 'machine'}The machine's disk and all its data will be deleted.{:else}The container will be deleted; data in volumes is kept.{/if}
+        {#if workload.kind === 'machine'}The machine's disk and all its data will be deleted.
+        {:else if project}All its containers will be deleted ({workload.items.map((w) => w.name).join(', ')}), and its compose file if you created the project in MacHarbor. Volumes, folders and backups stay.
+        {:else}The container will be deleted. Volumes, folders and backups stay.{/if}
       </p>
       <div class="field">
         <label for="del-name">Type <strong class="mono">{workload.name}</strong> to confirm</label>

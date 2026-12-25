@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONSOLE_USER_HINT, buildSpec, consoleLoginError, validConsoleUser, validName, validPort } from './forms.js';
+import { CONSOLE_USER_HINT, checkContainer, consoleLoginError, portErrorRow, validConsoleUser, validName } from './forms.js';
 
 describe('validName', () => {
   it('mirrors the server rule', () => {
@@ -8,40 +8,6 @@ describe('validName', () => {
     expect(validName('-x')).toBe(false);
     expect(validName('Upper')).toBe(false);
     expect(validName('')).toBe(false);
-  });
-});
-
-describe('validPort', () => {
-  it('accepts docker -p forms', () => {
-    for (const p of ['8080:80', '80', '8080:80/udp', '127.0.0.1:8080:80']) expect(validPort(p)).toBe(true);
-    for (const p of ['abc', '80:', ':80', '8080-80']) expect(validPort(p)).toBe(false);
-  });
-});
-
-describe('buildSpec', () => {
-  const base = { name: 'web', image: 'nginx:latest', restart: 'unless-stopped', ports: [], env: [], volumes: [] };
-  it('builds a ContainerSpec, skipping empty rows', () => {
-    const out = buildSpec({
-      ...base,
-      ports: [{ value: ' 8080:80 ' }, { value: '' }],
-      env: [{ key: 'TZ', value: 'UTC' }, { key: '', value: '' }],
-      volumes: [{ value: '/data:/usr/share/nginx/html' }],
-    });
-    expect(out.spec).toEqual({
-      name: 'web',
-      image: 'nginx:latest',
-      ports: ['8080:80'],
-      env: { TZ: 'UTC' },
-      volumes: ['/data:/usr/share/nginx/html'],
-      restart: 'unless-stopped',
-    });
-  });
-  it('reports readable problems', () => {
-    expect(buildSpec({ ...base, name: 'Bad Name' }).error).toMatch(/Invalid name/);
-    expect(buildSpec({ ...base, image: '' }).error).toMatch(/image name/);
-    expect(buildSpec({ ...base, ports: [{ value: 'x' }] }).error).toMatch(/Invalid port/);
-    expect(buildSpec({ ...base, env: [{ key: '1A', value: 'v' }] }).error).toMatch(/variable name/);
-    expect(buildSpec({ ...base, volumes: [{ value: '/only' }] }).error).toMatch(/Invalid volume/);
   });
 });
 
@@ -85,5 +51,89 @@ describe('consoleLoginError', () => {
   });
   it('requires matching repeat', () => {
     expect(consoleLoginError({ ...ok, repeat: 'different1' })).toBe('Passwords do not match.');
+  });
+});
+
+describe('checkContainer', () => {
+  const none = { user: '', password: '', repeat: '' };
+  const form = (more) => ({ image: 'example/app:1', name: 'app', restart: 'no', ports: [], folders: [], vars: [], login: none, ...more });
+  const errors = (more, workloads = []) => checkContainer(form(more), workloads).errors;
+  const homeflix = { kind: 'container', name: 'homeflix-web', composeProject: 'homeflix', state: 'running', ports: ['0.0.0.0:8096->8096/tcp', '[::]:8096->8096/tcp'] };
+
+  it('builds what the server expects', () => {
+    const out = checkContainer(
+      form({
+        image: ' example/app:1 ',
+        ports: [{ mac: '8080', app: '80' }, { mac: '', app: ' ' }, { mac: '127.0.0.1:5353', app: '53/udp' }],
+        folders: [{ mac: '~/media', app: '/media:ro' }, { mac: 'cache', app: '/cache' }],
+        vars: [{ name: 'TZ', value: 'UTC' }, { name: '', value: '' }, { name: 'EMPTY', value: '' }],
+      }),
+      [homeflix],
+    );
+    expect(out).toEqual({
+      errors: {},
+      spec: { name: 'app', image: 'example/app:1', restart: 'no', ports: ['8080:80', '127.0.0.1:5353:53/udp'], volumes: ['~/media:/media:ro', 'cache:/cache'], env: { TZ: 'UTC', EMPTY: '' } },
+      console: undefined,
+    });
+  });
+  it('asks for the image and the name', () => {
+    expect(errors({ image: '', name: ' ' })).toEqual({ image: 'Enter an image, for example example/recipes:latest.', name: 'Enter a name for the container.' });
+    expect(Object.keys(errors({ image: 'a b', name: 'Bad Name' }))).toEqual(['image', 'name']);
+    expect(errors({ image: '-v' }).image).toBeTruthy();
+  });
+  it('refuses the name of another container', () => {
+    expect(errors({ name: 'homeflix-web' }, [homeflix]).name).toBe('There is already a container with this name.');
+  });
+  it('says who uses a port and offers a free one', () => {
+    const busy = [homeflix, { kind: 'container', name: 'x', state: 'stopped', ports: ['8097->80/tcp'] }];
+    expect(errors({ ports: [{ mac: '8096', app: '9000' }, { mac: '8098', app: '1' }] }, busy)).toEqual({ 'port-0-mac': 'homeflix already uses port 8096. Choose another one, for example 8099.' });
+  });
+  it('lets a new app have the port of a stopped one, or the same UDP port', () => {
+    expect(errors({ ports: [{ mac: '8096', app: '80' }] }, [{ ...homeflix, state: 'stopped' }])).toEqual({});
+    expect(errors({ ports: [{ mac: '8096', app: '80/udp' }] }, [homeflix])).toEqual({});
+  });
+  it('checks every port', () => {
+    expect(errors({ ports: [{ mac: '80', app: '' }, { mac: '', app: '80' }, { mac: '0', app: '80' }, { mac: '70000', app: 'x' }, { mac: '81', app: '80/sctp' }] })).toEqual({
+      'port-0-app': 'Enter a port number from 1 to 65535.',
+      'port-1-mac': 'Enter a port number from 1 to 65535.',
+      'port-2-mac': 'Enter a port number from 1 to 65535.',
+      'port-3-mac': 'Enter a port number from 1 to 65535.',
+      'port-3-app': 'Enter a port number from 1 to 65535.',
+      'port-4-app': 'Enter a port number from 1 to 65535.',
+    });
+    expect(errors({ ports: [{ mac: '80', app: '80' }, { mac: '80', app: '81' }] })).toEqual({ 'port-1-mac': 'Port 80 is already in this form.' });
+  });
+  it('checks the folders', () => {
+    const f = (mac, app) => Object.keys(errors({ folders: [{ mac, app }] }));
+    expect(f('/a b', '/data')).toEqual([]);
+    expect(f('', '/data')).toEqual(['folder-0-mac']);
+    expect(f('media/films', '/data')).toEqual(['folder-0-mac']);
+    expect(f('~', '/data')).toEqual(['folder-0-mac']);
+    expect(f('/a:b', '/data')).toEqual(['folder-0-mac']);
+    expect(f('/a', 'data')).toEqual(['folder-0-app']);
+    expect(f('/a', '/b:/c')).toEqual(['folder-0-app']);
+  });
+  it('checks the variables', () => {
+    expect(Object.keys(errors({ vars: [{ name: '', value: 'x' }, { name: '1A', value: '' }, { name: 'A', value: '1' }, { name: 'A', value: '2' }] }))).toEqual(['var-0-name', 'var-1-name', 'var-3-name']);
+  });
+  it('names the field of the console login that is wrong', () => {
+    const login = { user: 'bob', password: 'long-enough', repeat: 'long-enough' };
+    expect(errors({ login: { ...login, user: 'root' } })).toEqual({ 'c-user': CONSOLE_USER_HINT });
+    expect(errors({ login: { ...login, password: '' } })).toEqual({ 'c-pass': 'Password must be 8 to 72 bytes.' });
+    expect(errors({ login: { ...login, password: 'long\nenough' } })).toEqual({ 'c-pass': 'Password must not contain line breaks or NUL characters.' });
+    expect(errors({ login: { ...login, repeat: '' } })).toEqual({ 'c-repeat': 'Passwords do not match.' });
+  });
+  it('wants a complete console login only when one is started', () => {
+    const login = { user: 'bob', password: 'long-enough', repeat: 'long-enough' };
+    expect(checkContainer(form({ login }), []).console).toEqual({ user: 'bob', password: 'long-enough' });
+    expect(errors({ login: { ...none, repeat: 'x' } })).toEqual({ 'c-user': CONSOLE_USER_HINT });
+  });
+});
+
+describe('portErrorRow', () => {
+  it('finds the row with the port in a message of the server', () => {
+    const rows = [{ mac: '80', app: '80' }, { mac: '127.0.0.1:8080', app: '80' }];
+    expect(portErrorRow(rows, 'Something on this Mac already uses port 8080. Choose another one.')).toBe(1);
+    expect(portErrorRow(rows, 'odd')).toBe(0);
   });
 });

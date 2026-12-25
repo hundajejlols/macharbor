@@ -4,6 +4,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 type Kind string
@@ -68,6 +69,7 @@ func (e *InvalidError) Unwrap() error { return ErrInvalid }
 // the request (HTTP 409).
 type ConflictError struct {
 	Detail string
+	Field  string // the part of the request to change, e.g. "ports"; may be empty
 }
 
 // Conflict returns a ConflictError carrying detail, which the API shows.
@@ -120,6 +122,22 @@ type Projects interface {
 	StartProject(ctx context.Context, project string) error
 	StopProject(ctx context.Context, project string) error
 	RestartProject(ctx context.Context, project string) error
+	// RemoveProject deletes the containers and networks of a project. Named
+	// volumes and folders stay.
+	RemoveProject(ctx context.Context, project string) error
+}
+
+// Details are facts about one or more containers of an app that the list of
+// workloads leaves out.
+type Details struct {
+	Created   time.Time `json:"created,omitzero"`   // the oldest container
+	StartedAt time.Time `json:"startedAt,omitzero"` // the last start of a running one; zero when none runs
+	Folders   []string  `json:"folders"`            // folders and files of the host inside them, sorted
+}
+
+// Detailer is implemented by providers that know the Details of containers.
+type Detailer interface {
+	Details(ctx context.Context, ids []string) (Details, error)
 }
 
 // PIDMarkerPrefix / PIDMarkerSuffix frame the guest PID a console command

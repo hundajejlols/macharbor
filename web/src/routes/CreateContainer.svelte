@@ -1,46 +1,67 @@
 <script>
-  import Box from '../components/Box.svelte';
-  import CreateShell from '../components/CreateShell.svelte';
+  import { tick } from 'svelte';
   import ConsoleLoginFields from '../components/ConsoleLoginFields.svelte';
-  import FormFooter from '../components/FormFooter.svelte';
-  import RowsEditor from '../components/RowsEditor.svelte';
+  import CreateShell from '../components/CreateShell.svelte';
+  import FieldError from '../components/FieldError.svelte';
+  import Icon from '../components/Icon.svelte';
+  import PairRows from '../components/PairRows.svelte';
   import { api } from '../lib/api.js';
-  import { NAME_HINT, NAME_PATTERN, buildSpec, consoleLoginError } from '../lib/forms.js';
-  import { refresh } from '../lib/live.svelte.js';
+  import { checkContainer, portErrorRow } from '../lib/forms.js';
+  import { live, refresh } from '../lib/live.svelte.js';
   import { detailHref } from '../lib/match.js';
   import { notify } from '../lib/notices.svelte.js';
-  import { navigate } from '../lib/router.svelte.js';
+  import { link, navigate } from '../lib/router.svelte.js';
 
-  let name = $state('');
   let image = $state('');
+  let name = $state('');
   let restart = $state('unless-stopped');
-  let ports = $state([{ value: '' }]);
-  let env = $state([]);
-  let volumes = $state([]);
-  let consoleUser = $state('');
-  let consolePassword = $state('');
-  let consoleRepeat = $state('');
-  const loginError = $derived(consoleLoginError({ user: consoleUser, password: consolePassword, repeat: consoleRepeat }));
+  let ports = $state([{ mac: '', app: '' }]);
+  let folders = $state([]);
+  let vars = $state([]);
+  let login = $state({ user: '', password: '', repeat: '' });
+  let loginOpen = $state(false);
+
+  let tried = $state(false); // errors show up after the first attempt
+  let refused = $state({}); // what the server said about a field
   let busy = $state(false);
   let error = $state('');
+
+  const checked = $derived(checkContainer({ image, name, restart, ports, folders, vars, login }, live.workloads));
+  const errors = $derived(tried ? { ...refused, ...checked.errors } : {});
+
+  // A changed port makes the answer of the server about it old.
+  $effect(() => {
+    JSON.stringify(ports);
+    refused = {};
+  });
+
+  async function showFirstError(found) {
+    const [first] = Object.keys(found);
+    if (first.startsWith('c-')) loginOpen = true;
+    await tick();
+    document.getElementById(first)?.focus();
+  }
 
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
-    const out = buildSpec({ name, image, restart, ports, env, volumes });
-    if (out.error) {
-      error = out.error;
-      return;
-    }
-    busy = true;
+    tried = true;
     error = '';
+    if (Object.keys(checked.errors).length) return showFirstError(checked.errors);
+    const { spec, console } = checked;
+    busy = true;
     try {
-      const { id } = await api.createContainer(out.spec, { user: consoleUser, password: consolePassword });
-      notify(`Created container ${out.spec.name}`, 'success');
+      const { id } = await api.createContainer(spec, console);
+      notify(`Created container ${spec.name}`, 'success');
+      tried = false; // the name now belongs to the new container
       await refresh();
       navigate(detailHref(id));
     } catch (err) {
-      error = err.message;
+      busy = false;
+      if (err.field === 'ports') {
+        refused = { [`port-${portErrorRow(ports, err.message)}-mac`]: err.message };
+        showFirstError(refused);
+      } else error = err.message;
     } finally {
       busy = false;
     }
@@ -48,67 +69,72 @@
 </script>
 
 <CreateShell title="New container">
-  <form class="form" onsubmit={submit} novalidate>
-    <Box title="Container from an image">
-      <div class="body">
-        <fieldset disabled={busy}>
-          <div class="grid2">
-            <div class="field">
-              <label for="c-name">Name</label>
-              <input id="c-name" class="input mono" bind:value={name} required pattern={NAME_PATTERN} placeholder="jellyfin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="c-name-hint" />
-              <p id="c-name-hint" class="hint">{NAME_HINT}</p>
-            </div>
-            <div class="field">
-              <label for="c-image">Image</label>
-              <input id="c-image" class="input mono" bind:value={image} required placeholder="jellyfin/jellyfin:latest" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="c-image-hint" />
-              <p id="c-image-hint" class="hint">From Docker Hub or another registry.</p>
-            </div>
-          </div>
-          <div class="field restart">
-            <label for="c-restart">Automatic restart</label>
-            <select id="c-restart" class="input" bind:value={restart}>
-              <option value="unless-stopped">Always, unless stopped manually</option>
-              <option value="always">Always</option>
-              <option value="on-failure">Only on failure</option>
-              <option value="no">Never</option>
-            </select>
-          </div>
-        </fieldset>
-        <RowsEditor bind:rows={ports} legend="Ports" hint="host:container, e.g. 8096:8096" addLabel="Add port" columns={[{ key: 'value', label: 'Port', placeholder: '8080:80' }]} disabled={busy} />
-        <RowsEditor bind:rows={env} legend="Environment variables" addLabel="Add variable" columns={[{ key: 'key', label: 'Variable name', placeholder: 'TZ' }, { key: 'value', label: 'Variable value', placeholder: 'UTC' }]} disabled={busy} />
-        <RowsEditor bind:rows={volumes} legend="Volumes" hint="/path/on/the/Mac:/path/in/the/container" addLabel="Add volume" columns={[{ key: 'value', label: 'Volume', placeholder: '/Users/me/media:/media' }]} disabled={busy} />
-        <ConsoleLoginFields bind:user={consoleUser} bind:password={consolePassword} bind:repeat={consoleRepeat} prefix="c" disabled={busy} />
-        <FormFooter {busy} {error} label="Create container" disabled={!name || !image || !!loginError} />
+  <form onsubmit={submit} novalidate>
+    <fieldset disabled={busy}>
+      <div class="field">
+        <label for="image">Image</label>
+        <input id="image" class="input mono" bind:value={image} placeholder="example/recipes:latest" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={errors.image ? 'true' : undefined} aria-describedby={errors.image ? 'image-e' : 'image-hint'} />
+        <FieldError id="image-e" text={errors.image} />
+        {#if !errors.image}<p id="image-hint" class="hint">From Docker Hub or another registry.</p>{/if}
       </div>
-    </Box>
+      <div class="field">
+        <label for="name">Name</label>
+        <input id="name" class="input" bind:value={name} autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={errors.name ? 'true' : undefined} aria-describedby={errors.name ? 'name-e' : undefined} />
+        <FieldError id="name-e" text={errors.name} />
+      </div>
+    </fieldset>
+    <PairRows bind:rows={ports} name="port" legend="Ports" addLabel="Add port" {errors} disabled={busy} columns={[{ key: 'mac', label: 'On this Mac', placeholder: '8096' }, { key: 'app', label: 'In the container', placeholder: '8096' }]} />
+    <PairRows bind:rows={folders} name="folder" legend="Folders" addLabel="Add folder" {errors} disabled={busy} hint={folders.length ? 'A plain name, like recipes, makes a Docker volume instead of a folder.' : ''} columns={[{ key: 'mac', label: 'Folder on this Mac', placeholder: '~/recipes', mono: true }, { key: 'app', label: 'Folder in the container', placeholder: '/data', mono: true }]} />
+    <PairRows bind:rows={vars} name="var" legend="Variables" addLabel="Add variable" {errors} disabled={busy} columns={[{ key: 'name', label: 'Name', placeholder: 'TZ', mono: true }, { key: 'value', label: 'Value', placeholder: 'UTC', mono: true }]} />
+    <div class="field">
+      <label for="restart">Restart</label>
+      <select id="restart" class="input" bind:value={restart} disabled={busy}>
+        <option value="unless-stopped">Always, unless stopped manually</option>
+        <option value="always">Always</option>
+        <option value="on-failure">Only on failure</option>
+        <option value="no">Never</option>
+      </select>
+    </div>
+    <details bind:open={loginOpen}>
+      <summary><Icon name="right" size={14} />Console login (optional)</summary>
+      <p class="hint">Without it, the console asks for your panel login. You can set it later.</p>
+      <ConsoleLoginFields bind:user={login.user} bind:password={login.password} bind:repeat={login.repeat} prefix="c" disabled={busy} optional {errors} />
+    </details>
+    {#if error}<p class="alert" role="alert"><strong>Could not create:</strong> {error}</p>{/if}
+    <div class="foot">
+      <button class="btn btn-primary" type="submit" disabled={busy}>{#if busy}<span class="spinner" aria-hidden="true"></span>Creating…{:else}Create container{/if}</button>
+      <a class="btn" href="/" use:link>Cancel</a>
+      {#if busy}<p class="hint" role="status">Pulling the image can take a few minutes…</p>{/if}
+    </div>
   </form>
 </CreateShell>
 
 <style>
-  .body {
-    display: grid;
-    gap: var(--sp-4);
-    padding: 4px 2px 2px;
-  }
+  form,
   fieldset {
     display: grid;
-    gap: var(--sp-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    max-width: 640px;
+    min-width: 0;
+  }
+  fieldset {
     margin: 0;
     padding: 0;
     border: 0;
-    min-width: 0;
   }
-  .grid2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--sp-4);
+  .field {
+    gap: 4px;
   }
-  .restart {
-    max-width: 22rem;
+  details .hint {
+    margin-bottom: 12px;
   }
-  @media (max-width: 640px) {
-    .grid2 {
-      grid-template-columns: 1fr;
-    }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
   }
 </style>

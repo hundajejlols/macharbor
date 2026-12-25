@@ -106,7 +106,7 @@
 
   function ondeleted(w) {
     notify(`Deleted ${w.name}`, 'success');
-    if (router.route.name === 'detail') navigate('/', { replace: true });
+    if (['detail', 'project'].includes(router.route.name)) navigate('/', { replace: true });
     refresh();
   }
 
@@ -198,7 +198,7 @@
         {:else if router.route.name === 'detail'}
           <Detail id={router.route.params.id} {ondelete} />
         {:else if router.route.name === 'project'}
-          <Project name={router.route.params.id} />
+          <Project name={router.route.params.id} {ondelete} />
         {:else if router.route.name === 'create-container'}
           <CreateContainer />
         {:else if router.route.name === 'create-compose'}

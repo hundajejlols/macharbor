@@ -3,6 +3,7 @@ package orbstack
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,9 @@ import (
 
 func newProvider(t *testing.T, f *execx.FakeRunner) (*Provider, string) {
 	dir := t.TempDir()
-	return New(f, "docker", "orb", dir), dir
+	p := New(f, "docker", "orb", dir)
+	p.portTaken = func(string, string) bool { return false } // not the ports of this Mac
+	return p, dir
 }
 
 func TestStatusNotInstalled(t *testing.T) {
@@ -166,18 +169,89 @@ func TestMachineLifecycleCommands(t *testing.T) {
 
 func TestCreateContainerArgs(t *testing.T) {
 	f := execx.NewFake()
-	want := "docker --context orbstack run -d --name jelly --restart unless-stopped --label macharbor.managed=true -p 8096:8096 -e A=1 -e TZ=UTC -v /h:/c jellyfin/jellyfin"
-	f.Set(want, []byte("deadbeef\n"), nil)
+	t.Setenv("HOME", "/home/x")
+	f.Set("docker --context orbstack create --name jelly --restart unless-stopped --label macharbor.managed=true -p 8096:8096 -e A=1 -e TZ=UTC -v /h:/c -v /home/x/media:/m:ro -v cache:/cache jellyfin/jellyfin", []byte("deadbeef\n"), nil)
+	f.Set("docker --context orbstack start deadbeef", nil, nil)
 	p, _ := newProvider(t, f)
 	id, err := p.CreateContainer(context.Background(), engine.ContainerSpec{
 		Name: "jelly", Image: "jellyfin/jellyfin", Ports: []string{"8096:8096"},
-		Env: map[string]string{"TZ": "UTC", "A": "1"}, Volumes: []string{"/h:/c"},
+		Env: map[string]string{"TZ": "UTC", "A": "1"}, Volumes: []string{"/h:/c", "~/media:/m:ro", "cache:/cache"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if id != "orbstack/container/deadbeef" {
 		t.Errorf("id %q", id)
+	}
+}
+
+const createWeb = "docker --context orbstack create --name web --restart unless-stopped --label macharbor.managed=true -p 18080:80 nginx"
+
+// A container that cannot start must not stay behind: it would hold the name.
+func TestCreateContainerRemovesWhatDidNotStart(t *testing.T) {
+	f := execx.NewFake()
+	f.Set(createWeb, []byte("abc\n"), nil)
+	f.Set("docker --context orbstack start abc", nil, &execx.ExitError{Code: 1, Stderr: "Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint web (1f): Bind for :::18080 failed: port is already allocated"})
+	f.Set("docker --context orbstack rm -f abc", nil, nil)
+	p, _ := newProvider(t, f)
+	_, err := p.CreateContainer(context.Background(), engine.ContainerSpec{Name: "web", Image: "nginx", Ports: []string{"18080:80"}})
+	var ce *engine.ConflictError
+	if !errors.As(err, &ce) || ce.Field != "ports" || !strings.Contains(ce.Detail, "18080") {
+		t.Errorf("err = %#v", err)
+	}
+	if countCalls(f, "docker --context orbstack rm -f abc") != 1 {
+		t.Errorf("calls %q", f.Calls)
+	}
+}
+
+func TestCreateContainerKeepsOtherErrors(t *testing.T) {
+	f := execx.NewFake()
+	f.Set(createWeb, []byte("abc\n"), nil)
+	f.Set("docker --context orbstack start abc", nil, &execx.ExitError{Code: 1, Stderr: "no such command"})
+	f.Set("docker --context orbstack rm -f abc", nil, nil)
+	p, _ := newProvider(t, f)
+	_, err := p.CreateContainer(context.Background(), engine.ContainerSpec{Name: "web", Image: "nginx", Ports: []string{"18080:80"}})
+	var ee *execx.ExitError
+	if !errors.As(err, &ee) || ee.Stderr != "no such command" {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// OrbStack starts a container whose port belongs to a program of the Mac, but
+// nothing reaches it.
+func TestCreateContainerRefusesAPortOfAProgram(t *testing.T) {
+	f := execx.NewFake()
+	p, _ := newProvider(t, f)
+	p.portTaken = func(network, addr string) bool { return network == "udp" && addr == "192.0.2.1:53" }
+	_, err := p.CreateContainer(context.Background(), engine.ContainerSpec{Name: "web", Image: "nginx", Ports: []string{"18080:80", "192.0.2.1:53:53/udp"}})
+	var ce *engine.ConflictError
+	if !errors.As(err, &ce) || ce.Field != "ports" || !strings.Contains(ce.Detail, "port 53") || len(f.Calls) != 0 {
+		t.Errorf("err = %v, calls %q", err, f.Calls)
+	}
+}
+
+func TestPortTaken(t *testing.T) {
+	for _, network := range []string{"tcp4", "tcp6"} {
+		l, err := net.Listen(network, map[string]string{"tcp4": "0.0.0.0:0", "tcp6": "[::]:0"}[network])
+		if err != nil {
+			t.Skip(network, err)
+		}
+		_, port, _ := net.SplitHostPort(l.Addr().String())
+		if !portTaken("tcp", ":"+port) {
+			t.Errorf("%s: port %s counts as free", network, port)
+		}
+		l.Close()
+		if portTaken("tcp", ":"+port) {
+			t.Errorf("%s: port %s counts as taken after close", network, port)
+		}
+	}
+	u, err := net.ListenPacket("udp4", "0.0.0.0:0")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer u.Close()
+	if _, port, _ := net.SplitHostPort(u.LocalAddr().String()); !portTaken("udp", ":"+port) {
+		t.Error("a UDP port counts as free")
 	}
 }
 
@@ -282,7 +356,8 @@ func TestCreateContainerRejectsBadImage(t *testing.T) {
 
 func TestCreateContainerTrimsImage(t *testing.T) {
 	f := execx.NewFake()
-	f.Set("docker --context orbstack run -d --name ok --restart unless-stopped --label macharbor.managed=true nginx:1", []byte("abc"), nil)
+	f.Set("docker --context orbstack create --name ok --restart unless-stopped --label macharbor.managed=true nginx:1", []byte("abc"), nil)
+	f.Set("docker --context orbstack start abc", nil, nil)
 	p, _ := newProvider(t, f)
 	if _, err := p.CreateContainer(context.Background(), engine.ContainerSpec{Name: "ok", Image: " nginx:1 "}); err != nil {
 		t.Fatal(err)

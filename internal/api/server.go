@@ -205,7 +205,11 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.As(err, &ie):
 		writeErrMsg(w, http.StatusBadRequest, "Invalid data: "+ie.Detail)
 	case errors.As(err, &ce):
-		writeErrMsg(w, http.StatusConflict, ce.Detail)
+		body := map[string]string{"error": ce.Detail}
+		if ce.Field != "" {
+			body["field"] = ce.Field
+		}
+		writeJSON(w, http.StatusConflict, body)
 	case errors.Is(err, engine.ErrInvalid):
 		writeErrMsg(w, http.StatusBadRequest, "Invalid data")
 	case errors.Is(err, engine.ErrNotFound):

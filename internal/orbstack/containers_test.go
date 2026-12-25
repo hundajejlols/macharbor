@@ -230,7 +230,7 @@ func TestEveryDockerCallUsesOrbstackContext(t *testing.T) {
 	_, _ = p.CreateContainer(ctx, engine.ContainerSpec{Name: "n", Image: "nginx"})
 	r.out = nil
 	_ = p.CreateCompose(ctx, "proj", []byte("services: {}"))
-	want := []string{"ps", "stats", "start", "stop", "restart", "rm", "logs", "run", "ps", "compose"}
+	want := []string{"ps", "stats", "start", "stop", "restart", "rm", "logs", "create", "start", "ps", "compose"}
 	if len(r.calls) != len(want) {
 		t.Fatalf("calls = %v", r.calls)
 	}

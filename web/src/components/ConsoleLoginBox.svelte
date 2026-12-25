@@ -1,7 +1,6 @@
 <script>
-  // Summary box with the console login of a container or machine: shows
+  // The section with the console login of a container or machine: shows
   // whose login the console asks for and opens the set/change/remove dialog.
-  import Box from './Box.svelte';
   import ConsoleLoginDialog from './ConsoleLoginDialog.svelte';
   import { api } from '../lib/api.js';
   import { consoleLoginLabel } from '../lib/console.js';
@@ -12,9 +11,11 @@
   let dialog = $state(''); // '' | 'set' | 'remove'
   let seq = 0;
 
-  // Loads on mount and again whenever another object is opened.
+  // Loads on mount and again whenever another object is opened, but not at every
+  // update of the live list, which makes a new workload object each time.
+  const id = $derived(workload.id);
   $effect(() => {
-    load(workload.id);
+    load(id);
   });
 
   async function load(id) {
@@ -32,7 +33,8 @@
   const own = $derived(info?.set && info.source !== 'compose');
 </script>
 
-<Box title="Console login">
+<section>
+  <div class="sec-hd"><h2>Console login</h2></div>
   {#if error}
     <p class="alert" role="alert"><strong>Could not load the console login:</strong> {error}</p>
   {:else if !info}
@@ -47,14 +49,14 @@
       {#if own}<button class="btn sm" type="button" onclick={() => (dialog = 'remove')}>Remove</button>{/if}
     </div>
   {/if}
-</Box>
+</section>
 
 {#if dialog}
   <ConsoleLoginDialog
     {workload}
     mode={dialog}
     onclose={() => (dialog = '')}
-    ondone={() => load(workload.id)}
+    ondone={() => load(id)}
   />
 {/if}
 

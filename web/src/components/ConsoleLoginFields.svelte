@@ -2,29 +2,36 @@
   // Console login group shared by the create forms and the console dialog.
   // The password lives only in these bound values; it is never stored or logged.
   import { consoleLoginError } from '../lib/forms.js';
+  import FieldError from './FieldError.svelte';
 
-  let { user = $bindable(''), password = $bindable(''), repeat = $bindable(''), prefix = 'cl', disabled = false } = $props();
+  let { user = $bindable(''), password = $bindable(''), repeat = $bindable(''), prefix = 'cl', disabled = false, optional = false, errors = {} } = $props();
+  // optional: the form around it has the heading, and checks the fields: errors
+  // maps the id of a field to its message.
   let touched = $state(false);
-  const message = $derived(touched ? consoleLoginError({ user, password, repeat }) : '');
+  const invalid = (field) => (errors[`${prefix}-${field}`] ? { 'aria-invalid': 'true', 'aria-describedby': `${prefix}-${field}-e` } : {});
+  const message = $derived(touched && !optional ? consoleLoginError({ user, password, repeat }) : '');
 </script>
 
 <fieldset class="login" {disabled}>
-  <legend>Console login</legend>
+  <legend class:sr-only={optional}>Console login</legend>
   <div class="grid">
     <div class="field">
       <label for="{prefix}-user">Console user</label>
-      <input id="{prefix}-user" class="input mono" bind:value={user} oninput={() => (touched = true)} required placeholder="admin" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <input id="{prefix}-user" class="input mono" {...invalid('user')} bind:value={user} oninput={() => (touched = true)} required={!optional} placeholder="admin" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <FieldError id="{prefix}-user-e" text={errors[`${prefix}-user`]} />
     </div>
     <div class="field">
       <label for="{prefix}-pass">Console password</label>
-      <input id="{prefix}-pass" class="input" type="password" bind:value={password} oninput={() => (touched = true)} required autocomplete="new-password" />
+      <input id="{prefix}-pass" class="input" type="password" {...invalid('pass')} bind:value={password} oninput={() => (touched = true)} required={!optional} autocomplete="new-password" />
+      <FieldError id="{prefix}-pass-e" text={errors[`${prefix}-pass`]} />
     </div>
     <div class="field">
       <label for="{prefix}-repeat">Repeat password</label>
-      <input id="{prefix}-repeat" class="input" type="password" bind:value={repeat} oninput={() => (touched = true)} required autocomplete="new-password" />
+      <input id="{prefix}-repeat" class="input" type="password" {...invalid('repeat')} bind:value={repeat} oninput={() => (touched = true)} required={!optional} autocomplete="new-password" />
+      <FieldError id="{prefix}-repeat-e" text={errors[`${prefix}-repeat`]} />
     </div>
   </div>
-  <p class="hint">Used to log in to this object's console.</p>
+  {#if !optional}<p class="hint">Used to log in to this object's console.</p>{/if}
   {#if message}<p class="alert" role="alert">{message}</p>{/if}
 </fieldset>
 
@@ -46,6 +53,7 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: var(--sp-4);
+    align-items: start;
   }
   @media (max-width: 640px) {
     .grid {

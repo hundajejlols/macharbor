@@ -14,11 +14,12 @@ export function setCsrf(token) {
 }
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, field = '') {
     super(message);
     this.name = 'ApiError';
     this.error = message;
     this.status = status;
+    this.field = field; // the part of a form that the message is about
   }
 }
 
@@ -46,12 +47,13 @@ export async function request(method, path, body, { signal, headers: extra } = {
   }
   if (!res.ok) {
     let msg = '';
+    let field = '';
     try {
-      msg = (await res.json())?.error || '';
+      ({ error: msg = '', field = '' } = await res.json());
     } catch {
       // not JSON
     }
-    throw new ApiError(msg || `Server error (${res.status})`, res.status);
+    throw new ApiError(msg || `Server error (${res.status})`, res.status, field);
   }
   if (res.status === 204) return null;
   const type = res.headers.get('Content-Type') || '';
@@ -92,6 +94,9 @@ export const api = {
   workloads: () => request('GET', '/api/workloads'),
   action: (id, action) => request('POST', workloadPath(id, action)),
   projectAction: (name, action) => request('POST', `/api/projects/${encodeURIComponent(name)}/${action}`),
+  project: (name) => request('GET', `/api/projects/${encodeURIComponent(name)}`),
+  details: (id) => request('GET', workloadPath(id, 'details')),
+  removeProject: (name) => request('DELETE', `/api/projects/${encodeURIComponent(name)}`),
   remove: (id) => request('DELETE', workloadPath(id)),
   consoleLogin: (id) => request('GET', workloadPath(id, 'console-login')),
   setConsoleLogin: (id, { user, password, panelPassword }) =>

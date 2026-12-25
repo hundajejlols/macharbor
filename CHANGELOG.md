@@ -15,6 +15,17 @@ runs, and how to open it.
   run did not back something up.
 - **Compose projects** have a page of their own and are started, stopped and
   restarted as one.
+- **The page of an app** shows its address with a copy button, how long it has been
+  running, its latest backups with **Restore**, its charts, and technical details:
+  image, ports, folders and creation date.
+- **Delete a whole Compose project** from its page or the list, after typing its
+  name. Its containers, networks and the compose file made by MacHarbor go away;
+  volumes, folders and backups stay.
+- **New container:** separate fields for each port, folder and variable, and every
+  mistake is explained next to its field. A port that another app or program of the
+  Mac already uses is refused before anything is created, and a container that
+  cannot start is no longer left behind. `~/` works in folder paths, and the
+  console login is optional.
 - **The left list** is one list of all containers and Linux machines by their
   numbers, with an icon for each kind.
 - A stopped container still shows its ports.

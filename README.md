@@ -38,7 +38,7 @@ open-source, Proxmox-style dashboard for macOS.
 | --- | --- |
 | 📊 **Overview** | CPU, memory, disk and network of the Mac, and every container, Compose project and Linux machine with its port and state, in one list with persistent Proxmox-style numeric IDs (`100`, `101`, …), updated live. |
 | ➕ **Create** | Containers (image, ports, environment, volumes, restart policy), Compose projects (paste a `compose.yaml`) and OrbStack Linux machines. |
-| 🔁 **Manage** | Start, stop, restart and delete, with logs for containers. |
+| 🔁 **Manage** | Start, stop, restart and delete, also a whole Compose project at once, with logs for containers. |
 | 📈 **Charts** | CPU, memory and network history for the Mac and for each workload, over the last hour, day or week, kept across restarts. |
 | 🖥️ **Console** | A terminal in the browser for the Mac itself (the **Shell** tab of the overview) and any running container or machine, behind its own login, plus `mhb enter` from the shell. |
 | 💾 **Backups** | Back up a container, a Compose project or a Linux machine with one click, with its data, and restore it as a copy or in place of the current one. By hand, or every day for everything that runs. |
@@ -221,8 +221,8 @@ whole project.
   machine is always copied whole.
 - **While it runs**, the container stops, so that its data is complete and
   consistent, and starts again by itself.
-- The **Backups** tab of the overview lists the backups, and has **Restore** and **Delete**. It also
-  shows the folder, `~/MacHarbor Backups` at first. **Change** it to a folder on
+- The page of an app shows its latest backups, with **Restore**. The **Backups** tab of
+  the overview lists all of them, and has **Restore** and **Delete**. It also shows the folder, `~/MacHarbor Backups` at first. **Change** it to a folder on
   an external drive: a backup on the same disk helps after a mistake, not when
   the disk fails.
 - **Restore as a copy** makes a new object next to the current one and does not
@@ -305,10 +305,10 @@ in the browser. Every console asks for a login before the shell starts:
 | The Mac itself (the **Shell** tab of the overview) | The panel account. |
 | Machine created in the panel | The machine's own Linux login, with the user and password from the create form. MacHarbor sets that password inside the machine and does not keep it. |
 | Container or Compose project created in the panel | A login prompt drawn by MacHarbor, with the user and password from the create form. Only a bcrypt hash is kept. The shell runs as the image's default user. |
-| Anything created outside MacHarbor | The panel account. |
+| A container created without a console login, and anything created outside MacHarbor | The panel account. |
 
 To give an existing object its own login, or to change or remove one, use the
-**Console login** box on its Summary tab.
+**Console login** section on its Summary tab.
 
 ### Entering from the shell (`mhb`)
 

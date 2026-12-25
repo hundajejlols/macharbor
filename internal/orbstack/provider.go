@@ -32,6 +32,7 @@ type Provider struct {
 	r          execx.Runner
 	orbBin     string
 	composeDir string
+	portTaken  func(network, addr string) bool // is a port of this Mac in use
 }
 
 // New builds a Provider. composeDir holds <project>/compose.yaml files.
@@ -44,7 +45,7 @@ func New(r execx.Runner, dockerBin, orbBin, composeDir string) *Provider {
 	}
 	return &Provider{
 		c: &Containers{R: r, Bin: dockerBin}, m: &Machines{R: r, Bin: orbBin},
-		r: r, orbBin: orbBin, composeDir: composeDir,
+		r: r, orbBin: orbBin, composeDir: composeDir, portTaken: portTaken,
 	}
 }
 
@@ -154,7 +155,8 @@ func invalid(format string, a ...any) error {
 
 const nameRule = "lowercase letters, digits, '-' and '_', at most 63 characters, must start with a letter or digit"
 
-// CreateContainer runs a new managed container and returns its full ID.
+// CreateContainer starts a new managed container and returns its full ID. A
+// container that cannot start is removed again, so that its name stays free.
 func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) (string, error) {
 	if !nameRe.MatchString(s.Name) {
 		return "", invalid("invalid container name (%s)", nameRule)
@@ -170,7 +172,10 @@ func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) 
 	if restart == "" {
 		restart = "unless-stopped"
 	}
-	args := []string{"run", "-d", "--name", s.Name, "--restart", restart, "--label", "macharbor.managed=true"}
+	if err := p.checkPorts(s.Ports); err != nil {
+		return "", err
+	}
+	args := []string{"create", "--name", s.Name, "--restart", restart, "--label", "macharbor.managed=true"}
 	for _, port := range s.Ports {
 		args = append(args, "-p", port)
 	}
@@ -183,6 +188,10 @@ func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) 
 		args = append(args, "-e", k+"="+s.Env[k])
 	}
 	for _, v := range s.Volumes {
+		v, err := expandHome(v)
+		if err != nil {
+			return "", err
+		}
 		args = append(args, "-v", v)
 	}
 	args = append(args, image)
@@ -192,7 +201,15 @@ func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) 
 	}
 	id := strings.TrimSpace(string(out))
 	if id == "" {
-		return "", errors.New("docker run returned no container id")
+		return "", errors.New("docker create returned no container id")
+	}
+	if err := p.c.Start(ctx, id); err != nil {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		if rerr := p.c.Remove(rctx, id); rerr != nil {
+			slog.Error("remove a container that did not start", "container", s.Name, "err", rerr)
+		}
+		return "", portError(err)
 	}
 	return EngineName + "/" + string(engine.KindContainer) + "/" + id, nil
 }
