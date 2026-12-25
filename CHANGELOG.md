@@ -6,8 +6,11 @@ things.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 A new look: the page that opens first now answers where your app is, whether it
-runs, and how to open it.
+runs, and how to open it. Coming from 0.2.0 or 0.3.0, use **Update** in the panel
+or run `macharbor update`; your account, settings and backups stay as they are.
 
 - **Overview:** your apps come first, each with its port, state, CPU, memory and
   one main button: **Open**, **Start** or **Console**. A Compose project is one
