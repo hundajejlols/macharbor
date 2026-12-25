@@ -23,6 +23,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/qemu"
 	"github.com/hundajejlols/macharbor/internal/tart"
 	"github.com/hundajejlols/macharbor/internal/vmid"
 )
@@ -77,6 +78,7 @@ func defaultCLIDeps(in *os.File, errw io.Writer) cliDeps {
 			return []engine.Provider{
 				orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose")),
 				tart.New(execx.OSRunner{}, cfg.TartBin, cfg.DataDir),
+				qemu.New(execx.OSRunner{}, cfg),
 			}
 		},
 		isTTY: func() bool {
@@ -211,7 +213,7 @@ func enterCmd(prog string, args []string, deps cliDeps) int {
 	}
 	ep, ok := prov.(enterProvider)
 	if !ok {
-		fmt.Fprintf(stderr, "Error: %s does not support enter\n", prov.Name())
+		fmt.Fprintf(stderr, "Error: %s does not support enter, use the Console tab in the panel\n", prov.Name())
 		return 1
 	}
 	spec, err := ep.EnterSpec(w.ID)

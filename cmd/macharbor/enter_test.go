@@ -13,6 +13,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/qemu"
 	"github.com/hundajejlols/macharbor/internal/tart"
 )
 
@@ -593,11 +594,11 @@ func TestMhbLsAndEnterWithVM(t *testing.T) {
 		t.Errorf("enter VM by name argv = %q, want %q", gotArgv, wantArgv)
 	}
 
-	// defaultCLIDeps registers both orbstack and tart providers.
+	// defaultCLIDeps registers every engine.
 	def := defaultCLIDeps(nil, &stderr)
 	provs := def.providersFactory(config.Config{DataDir: dir, DockerBin: "/x/docker", OrbBin: "/x/orb", TartBin: "/x/tart"})
-	if len(provs) != 2 || provs[0].Name() != orbstack.EngineName || provs[1].Name() != tart.EngineName {
-		t.Fatalf("defaultCLIDeps providers = %v, want [orbstack tart]", provs)
+	if len(provs) != 3 || provs[0].Name() != orbstack.EngineName || provs[1].Name() != tart.EngineName || provs[2].Name() != qemu.EngineName {
+		t.Fatalf("defaultCLIDeps providers = %v, want [orbstack tart qemu]", provs)
 	}
 
 	// mhb ls succeeds with only OrbStack workloads when Tart is not installed.

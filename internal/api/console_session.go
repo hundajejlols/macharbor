@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"sync"
@@ -22,7 +23,9 @@ const (
 	markerScanBytes = 4 << 10         // the PID marker must appear within this much output
 	consoleKillWait = 2 * time.Second // SIGHUP → SIGKILL grace
 	consoleReapWait = 1 * time.Second // after SIGKILL, how long Close waits for the exit
-	cleanupTimeout  = 6 * time.Second // guest-side cleanup bound
+	// consoleDialTimeout bounds the connection to a console socket.
+	consoleDialTimeout = 5 * time.Second
+	cleanupTimeout     = 6 * time.Second // guest-side cleanup bound
 	// markerGrace is how long Close waits for a marker that may already be
 	// in the PTY but not yet parsed, so guest cleanup is not skipped.
 	markerGrace = 200 * time.Millisecond
@@ -179,11 +182,13 @@ type ptyChunk struct {
 // errConsoleClosed is returned by Read and Write after Close.
 var errConsoleClosed = errors.New("console closed")
 
-// consoleSession is an engine console command running in a PTY. Read, Write,
+// consoleSession is an engine console: a command running in a PTY, or a Unix
+// socket such as the serial line of a VM (then cmd and pty are nil). Read, Write,
 // Resize, Wait and Close are safe for concurrent use.
 type consoleSession struct {
 	cmd  *exec.Cmd
 	pty  *os.File
+	io   io.ReadWriteCloser // the PTY or the socket
 	spec engine.ConsoleSpec
 
 	chunks   chan ptyChunk // PTY output from the pump goroutine
@@ -215,6 +220,9 @@ type consoleSession struct {
 // startConsole runs spec.Argv in a new session on an 80x24 PTY with
 // TERM=xterm-256color.
 func startConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
+	if spec.DialUnix != "" {
+		return dialConsole(spec)
+	}
 	if len(spec.Argv) == 0 {
 		return nil, errors.New("empty console command")
 	}
@@ -232,6 +240,7 @@ func startConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
 	s := &consoleSession{
 		cmd:        cmd,
 		pty:        f,
+		io:         f,
 		spec:       spec,
 		chunks:     make(chan ptyChunk),
 		closed:     make(chan struct{}),
@@ -250,6 +259,40 @@ func startConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
 	return s, nil
 }
 
+// openSockets holds the console sockets in use. A serial line serves one
+// connection at a time.
+var openSockets sync.Map
+
+// dialConsole opens a console on a Unix socket. It ends when either side
+// closes the connection; there is no process and no exit code.
+func dialConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
+	if _, used := openSockets.LoadOrStore(spec.DialUnix, true); used {
+		return nil, errors.New("this console is already open in another window")
+	}
+	conn, err := net.DialTimeout("unix", spec.DialUnix, consoleDialTimeout)
+	if err != nil {
+		openSockets.Delete(spec.DialUnix)
+		return nil, err
+	}
+	s := &consoleSession{
+		io:         conn,
+		spec:       spec,
+		chunks:     make(chan ptyChunk),
+		closed:     make(chan struct{}),
+		exited:     make(chan struct{}),
+		closeDone:  make(chan struct{}),
+		markerDone: make(chan struct{}),
+	}
+	s.endMarker()
+	go func() {
+		s.pump()
+		_ = conn.Close()
+		openSockets.Delete(spec.DialUnix)
+		close(s.exited)
+	}()
+	return s, nil
+}
+
 // pump copies PTY output, with the marker stripped, to s.chunks. The PTY fd
 // is in blocking mode, so Close cannot interrupt its read; it ends when the
 // child side closes.
@@ -257,7 +300,7 @@ func (s *consoleSession) pump() {
 	defer s.endMarker()
 	for {
 		buf := make([]byte, 32<<10)
-		n, err := s.pty.Read(buf)
+		n, err := s.io.Read(buf)
 		if n > 0 && !s.emit(buf[:n]) {
 			return
 		}
@@ -383,7 +426,7 @@ func (s *consoleSession) Write(p []byte) (int, error) {
 		return 0, errConsoleClosed
 	default:
 	}
-	return s.pty.Write(p)
+	return s.io.Write(p)
 }
 
 // Resize sets the PTY window size.
@@ -395,6 +438,9 @@ func (s *consoleSession) Resize(cols, rows int) error {
 	defer s.mu.Unlock()
 	if s.isClosed {
 		return errConsoleClosed
+	}
+	if s.pty == nil {
+		return nil // a serial line has no window size
 	}
 	return pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 }
@@ -423,7 +469,7 @@ func (s *consoleSession) Close() {
 		s.isClosed = true
 		pid := s.pid
 		close(s.closed)
-		_ = s.pty.Close()
+		_ = s.io.Close()
 		s.mu.Unlock()
 
 		var wg sync.WaitGroup
@@ -451,6 +497,9 @@ func (s *consoleSession) Close() {
 // killGroup sends SIGHUP to the session's process group, then SIGKILL if the
 // process has not exited within consoleKillWait.
 func (s *consoleSession) killGroup() {
+	if s.cmd == nil {
+		return
+	}
 	pgid := s.cmd.Process.Pid // Setsid: the child leads its own group
 	_ = syscall.Kill(-pgid, syscall.SIGHUP)
 	t := time.NewTimer(consoleKillWait)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -382,5 +383,81 @@ func TestStartConsoleDir(t *testing.T) {
 	code, _ := s.Wait()
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
+	}
+}
+
+func TestConsoleSessionDialUnix(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "mhb") // Unix sockets need a short path
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "c")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	conns := make(chan net.Conn, 2)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns <- c
+		}
+	}()
+	open := func() (*consoleSession, net.Conn) {
+		t.Helper()
+		s, err := startConsole(engine.ConsoleSpec{DialUnix: sock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, <-conns
+	}
+	wait := func(s *consoleSession) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { s.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Wait never returned")
+		}
+	}
+
+	s, guest := open()
+	out := collect(s)
+	io.WriteString(guest, "login: ")
+	out.waitFor(t, "login: ")
+	if err := s.Resize(100, 30); err != nil {
+		t.Fatalf("Resize = %v", err)
+	}
+	if _, err := s.Write([]byte("root\r")); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 5)
+	if _, err := io.ReadFull(guest, b); err != nil || string(b) != "root\r" {
+		t.Fatalf("guest got %q, %v", b, err)
+	}
+	guest.Close() // the VM stopped
+	wait(s)
+	s.Close()
+
+	s, guest = open()
+	defer guest.Close()
+	// A serial line serves one console: a second one would stay silent.
+	if _, err := startConsole(engine.ConsoleSpec{DialUnix: sock}); err == nil || !strings.Contains(err.Error(), "already open") {
+		t.Fatalf("second console = %v", err)
+	}
+	s.Close()
+	wait(s)
+	if _, err := s.Write([]byte("x")); !errors.Is(err, errConsoleClosed) {
+		t.Fatalf("Write after Close = %v", err)
+	}
+
+	if _, err := startConsole(engine.ConsoleSpec{DialUnix: sock + "none"}); err == nil {
+		t.Fatal("no error for a missing socket")
 	}
 }

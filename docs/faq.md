@@ -18,8 +18,7 @@ Proxmox VE is a Linux-based operating system and does not run on macOS.
 MacHarbor brings a Proxmox-style workflow to a Mac without replacing macOS: a
 single numbered list of workloads (`100`, `101`, …), live resource charts,
 built-in backups, an in-browser Shell and Console, and full virtual machines
-powered by Tart with an in-browser display. QEMU (for Home Assistant OS and
-custom ISOs) is next on the [roadmap](../README.md#roadmap).
+powered by Tart or QEMU with an in-browser display.
 
 ## How do I run full virtual machines with Tart?
 
@@ -34,6 +33,32 @@ privileges. Use **+ New -> Virtual machine** to create Linux or macOS VMs with
 NAT or bridged networking, then open their graphical desktop directly in the
 browser from the **Display** tab. Existing OrbStack containers and Linux
 machines continue to work normally whether or not Tart is installed.
+
+## How do I install a system from an ISO file?
+
+Install QEMU with Homebrew:
+
+```sh
+brew install qemu
+```
+
+Then choose **+ New -> Virtual machine**, pick **QEMU** and upload an installer
+(`.iso`) or a ready disk image (`.qcow2`, `.img`, `.raw`). The system must be
+built for ARM64 (aarch64). Install it from the **Display** tab, then use
+**Eject** on the page of the machine.
+
+With NAT, a QEMU machine can reach the internet, but other devices and the Mac
+cannot connect to it. For an address of its own on your network, run
+[socket_vmnet](https://github.com/lima-vm/socket_vmnet) as a service in bridged
+mode for your network interface, with a socket such as
+`/var/run/socket_vmnet.bridged.en0`. The default service that
+Homebrew starts runs in shared mode and is not enough.
+
+## Can virtual machines start together with the Mac?
+
+Yes. Turn on **Start with this Mac** when you create a machine, or later on its
+page. MacHarbor starts these machines once after each restart of the Mac, so it
+must itself start at login. A machine that you stop stays off until then.
 
 ## Can I run Docker containers and Compose projects?
 

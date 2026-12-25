@@ -6,6 +6,12 @@ things.
 
 ## [Unreleased]
 
+- **Full virtual machines** with Tart (ready-made Linux and macOS) or QEMU (your
+  own ISO and disk images for ARM64), with their screen in the browser. Install
+  the engine you want with Homebrew.
+- **Start with this Mac:** choose for every virtual machine whether it starts
+  after a restart of the Mac.
+
 ## [0.4.0] - 2026-12-25
 
 A new look: the page that opens first now answers where your app is, whether it

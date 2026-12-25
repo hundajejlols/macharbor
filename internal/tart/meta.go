@@ -18,6 +18,7 @@ type vmMeta struct {
 	OS            string    `json:"os,omitempty"`
 	Network       string    `json:"network,omitempty"`
 	BridgeIf      string    `json:"bridgeIf,omitempty"`
+	AutoStart     bool      `json:"autoStart,omitempty"`
 	CreatedByTool bool      `json:"createdByTool,omitempty"`
 	CreatedAt     time.Time `json:"createdAt,omitzero"`
 }

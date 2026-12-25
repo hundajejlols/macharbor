@@ -14,6 +14,9 @@ func (s *server) vmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/vms", s.handleVMCreate)
 	mux.HandleFunc("GET /api/vms/jobs", s.handleVMJobs)
 	mux.HandleFunc("POST /api/vms/jobs/{id}/cancel", s.handleVMJobCancel)
+	mux.HandleFunc("GET /api/vms/isos", s.handleISOList)
+	mux.HandleFunc("POST /api/vms/isos", s.handleISOUpload)
+	mux.HandleFunc("DELETE /api/vms/isos/{name}", s.handleISODelete)
 }
 
 func (s *server) handleVMEngines(w http.ResponseWriter, r *http.Request) {

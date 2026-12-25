@@ -4,6 +4,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 )
 
@@ -45,6 +46,8 @@ type Workload struct {
 	IP         string `json:"ip,omitempty"`
 	OS         string `json:"os,omitempty"`
 	HasDisplay bool   `json:"hasDisplay,omitempty"`
+	ISO        string `json:"iso,omitempty"`       // installer disc of a VM
+	AutoStart  bool   `json:"autoStart,omitempty"` // a VM that starts with the Mac
 }
 
 var (
@@ -151,6 +154,7 @@ const PIDMarkerSuffix = "\a"
 // ConsoleSpec describes the command that gives an interactive console.
 type ConsoleSpec struct {
 	Argv      []string // Argv[0] is the binary; run with TERM=xterm-256color
+	DialUnix  string   // when set, the console is this Unix socket and Argv is unused
 	Dir       string   // optional working directory for the console process
 	PIDMarker bool     // output starts with PIDMarkerPrefix+pid+PIDMarkerSuffix
 	// Env holds extra environment variables for the console process, appended
@@ -234,4 +238,30 @@ type VMCreator interface {
 // Displayer is implemented by providers that expose a graphical VNC display.
 type Displayer interface {
 	Display(ctx context.Context, id string) (DisplaySpec, error)
+}
+
+// ISOInfo is a file in the library of installer discs and disk images.
+type ISOInfo struct {
+	Name     string    `json:"name"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+
+// ISOLibrary is implemented by providers that create VMs from uploaded files.
+type ISOLibrary interface {
+	ISOs() ([]ISOInfo, error)
+	SaveISO(name string, r io.Reader, size int64) (ISOInfo, error) // size is -1 when unknown
+	DeleteISO(name string) error
+}
+
+// ISOEjector is implemented by providers whose VMs can have an installer disc.
+type ISOEjector interface {
+	EjectISO(ctx context.Context, id string) error
+}
+
+// AutoStarter is implemented by providers whose VMs can start with the Mac.
+type AutoStarter interface {
+	SetAutoStart(ctx context.Context, id string, on bool) error
+	// AutoStart starts the chosen VMs; one that fails is logged and skipped.
+	AutoStart(ctx context.Context)
 }

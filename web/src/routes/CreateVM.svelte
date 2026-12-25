@@ -1,30 +1,36 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api.js';
   import { NAME_PATTERN } from '../lib/forms.js';
+  import { formatBytes } from '../lib/format.js';
   import { live, refresh } from '../lib/live.svelte.js';
   import { detailHref } from '../lib/match.js';
   import { notify } from '../lib/notices.svelte.js';
   import { link, navigate } from '../lib/router.svelte.js';
   import {
     CUSTOM_PRESET_ID,
+    QEMU_INSTALL_CMD,
     TART_INSTALL_CMD,
+    UPLOAD_ACCEPT,
     VM_CPU_MAX,
     VM_CPU_MIN,
     VM_DISK_GB_MAX,
     VM_DISK_GB_MIN,
     VM_MEMORY_GB_MAX,
     VM_MEMORY_GB_MIN,
+    checkUpload,
     checkVM,
     presetDefaults,
     presetSummary,
+    uploadName,
     vmJobSteps,
     vmStageLabel,
   } from '../lib/vms.js';
 
   const ENGINE_META = {
     tart: 'Apple Virtualization',
+    qemu: 'ISO and disk images',
   };
 
   let loadState = $state('loading'); // loading | ok | error
@@ -42,6 +48,16 @@
   let network = $state('nat');
   let bridgeIf = $state('');
   let startAfterCreate = $state(true);
+  let autoStart = $state(false);
+
+  // Uploaded installer discs and disk images (QEMU)
+  let files = $state([]);
+  let iso = $state('');
+  let upload = $state(null); // { name, share } while a file is being sent
+  let uploadError = $state('');
+  let confirmDelete = $state(false);
+  let picker = $state();
+  let uploadAbort = null;
 
   let fieldErrors = $state({});
   let submitError = $state('');
@@ -78,6 +94,7 @@
       diskGB = defs.diskGB;
     } else if (info.allowCustom) {
       preset = CUSTOM_PRESET_ID;
+      ({ cpu, memoryGB, diskGB } = presetDefaults(null));
     } else {
       preset = '';
     }
@@ -93,6 +110,63 @@
     fieldErrors = {};
     submitError = '';
     applyEngineDefaults(found);
+  }
+
+  async function loadFiles() {
+    try {
+      files = await api.isos();
+    } catch (e) {
+      uploadError = e.message;
+    }
+    if (!files.some((f) => f.name === iso)) iso = files[0]?.name || '';
+  }
+
+  function selectFile(name) {
+    iso = name;
+    confirmDelete = false;
+    uploadError = '';
+    fieldErrors = { ...fieldErrors, iso: undefined };
+  }
+
+  async function uploadFile(e) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = ''; // the same file can be chosen again
+    if (!file || upload) return;
+    uploadError = checkUpload(file, files);
+    if (uploadError) return;
+    const target = uploadName(file.name);
+    upload = { name: target, share: 0 };
+    uploadAbort = new AbortController();
+    try {
+      await api.uploadISO(target, file, { signal: uploadAbort.signal, onprogress: (share) => (upload = { name: target, share }) });
+      if (destroyed) return;
+      await loadFiles();
+      selectFile(target);
+    } catch (err) {
+      if (!destroyed && err.name !== 'AbortError') uploadError = err.message;
+    } finally {
+      upload = null;
+    }
+  }
+
+  // The buttons replace each other, so the focus must move along.
+  async function askDelete(ask) {
+    confirmDelete = ask;
+    await tick();
+    document.getElementById(ask ? 'vm-file-keep' : 'vm-file-delete')?.focus();
+  }
+
+  async function deleteFile() {
+    confirmDelete = false;
+    uploadError = '';
+    try {
+      await api.deleteISO(iso);
+    } catch (e) {
+      uploadError = e.message;
+    }
+    await loadFiles();
+    await tick();
+    document.getElementById(iso ? 'vm-file-delete' : 'vm-upload')?.focus();
   }
 
   function selectPreset(id) {
@@ -175,6 +249,8 @@
       const [engList, jobRes] = await Promise.all([api.vmEngines(), api.vmJob().catch(() => null)]);
       if (destroyed) return;
       engines = Array.isArray(engList) ? engList : [];
+      if (engines.some((e) => e.engine === 'qemu' && e.available)) await loadFiles();
+      if (destroyed) return;
       const preferred = engines.find((e) => e.available) || engines[0] || null;
       applyEngineDefaults(preferred);
       loadState = 'ok';
@@ -196,6 +272,7 @@
     loadInitial();
     return () => {
       destroyed = true;
+      uploadAbort?.abort();
       stopPolling();
     };
   });
@@ -203,6 +280,7 @@
   function focusFirstError(errors) {
     const order = [
       ['source', 'vm-source'],
+      ['iso', 'vm-upload'],
       ['name', 'vm-name'],
       ['cpu', 'vm-cpu'],
       ['memoryGB', 'vm-ram'],
@@ -233,6 +311,8 @@
         network,
         bridgeIf,
         startAfterCreate,
+        iso,
+        autoStart,
       },
       { engineInfo: selectedEngine, workloads: live.workloads },
     );
@@ -311,9 +391,9 @@
     submitError = '';
   }
 
-  async function copyInstallCmd() {
+  async function copyInstallCmd(cmd) {
     try {
-      await navigator.clipboard.writeText(TART_INSTALL_CMD);
+      await navigator.clipboard.writeText(cmd);
       notify('Command copied', 'success');
     } catch {
       notify('The browser did not allow copying', 'error');
@@ -410,12 +490,14 @@
       </div>
     {:else if !anyAvailable}
       <div class="install-box" role="status">
-        <h2>Tart is not installed on this Mac</h2>
-        <p>Install Tart with Homebrew to create and run Apple Silicon virtual machines. Your existing containers and Linux machines keep working normally.</p>
-        <div class="cmd-row">
-          <code>{TART_INSTALL_CMD}</code>
-          <button class="btn sm" type="button" onclick={copyInstallCmd}><Icon name="copy" size={14} />Copy</button>
-        </div>
+        <h2>No virtual machine engine is installed on this Mac</h2>
+        <p>Install one with Homebrew: Tart for ready-made macOS and Linux systems, or QEMU for your own ISO and disk images. Your existing containers and Linux machines keep working normally.</p>
+        {#each [TART_INSTALL_CMD, QEMU_INSTALL_CMD] as cmd (cmd)}
+          <div class="cmd-row">
+            <code>{cmd}</code>
+            <button class="btn sm" type="button" aria-label="Copy {cmd}" onclick={() => copyInstallCmd(cmd)}><Icon name="copy" size={14} />Copy</button>
+          </div>
+        {/each}
         <div><a class="btn" href="/" use:link>Back to overview</a></div>
       </div>
     {:else}
@@ -439,43 +521,87 @@
                 </label>
               {/each}
             </div>
+            {#each engines.filter((e) => !e.available && e.reason) as eng (eng.engine)}<p class="hint">{eng.reason}</p>{/each}
             {#if fieldErrors.engine}<p class="err" role="alert">{fieldErrors.engine}</p>{/if}
           </div>
 
-          <div class="field">
-            <span class="label" id="vm-preset-lbl">System</span>
-            <div class="preset-grid" role="radiogroup" aria-labelledby="vm-preset-lbl">
-              {#each selectedEngine?.presets || [] as p (p.id)}
-                <label class="preset-opt">
-                  <input
-                    type="radio"
-                    name="vm-preset"
-                    value={p.id}
-                    checked={preset === p.id}
-                    onchange={() => selectPreset(p.id)}
-                  />
-                  <strong>{p.label}</strong>
-                  <span>{presetSummary(p)}</span>
-                </label>
-              {/each}
-              {#if selectedEngine?.allowCustom}
-                <label class="preset-opt">
-                  <input
-                    type="radio"
-                    name="vm-preset"
-                    value={CUSTOM_PRESET_ID}
-                    checked={preset === CUSTOM_PRESET_ID}
-                    onchange={() => selectPreset(CUSTOM_PRESET_ID)}
-                  />
-                  <strong>Custom OCI image</strong>
-                  <span>Enter any Tart-compatible image</span>
-                </label>
-              {/if}
+          {#if engine === 'qemu'}
+            <div class="field">
+              <span class="label" id="vm-file-lbl">System</span>
+              <div class="preset-grid">
+                <div class="files" role="radiogroup" aria-labelledby="vm-file-lbl">
+                  {#each files as f (f.name)}
+                    <label class="preset-opt">
+                      <input type="radio" name="vm-file" value={f.name} checked={iso === f.name} onchange={() => selectFile(f.name)} />
+                      <strong>{f.name}</strong>
+                      <span>{f.name.endsWith('.iso') ? 'Installer' : 'Disk image'}, {formatBytes(f.size)}</span>
+                    </label>
+                {/each}
+                </div>
+                {#if upload}
+                  <div class="preset-opt sending" role="status">
+                    <strong>{upload.name}</strong>
+                    <span>{upload.share < 1 ? `Uploading ${Math.floor(upload.share * 100)}%, keep this page open` : 'Saving…'}</span>
+                  </div>
+                {:else}
+                  <button id="vm-upload" class="preset-opt" type="button" onclick={() => picker.click()}>
+                    <strong>Upload a file</strong>
+                    <span>ISO, QCOW2, IMG or RAW for ARM64</span>
+                  </button>
+                {/if}
+              </div>
+              <input bind:this={picker} type="file" accept={UPLOAD_ACCEPT} hidden onchange={uploadFile} />
+              <div class="file-acts">
+                {#if upload}
+                  <button class="btn sm" type="button" onclick={() => uploadAbort?.abort()}>Cancel upload</button>
+                {:else if iso && confirmDelete}
+                  <span class="hint">Delete {iso} from this Mac?</span>
+                  <button class="btn sm" type="button" onclick={deleteFile}>Delete</button>
+                  <button class="btn sm" id="vm-file-keep" type="button" onclick={() => askDelete(false)}>Keep</button>
+                {:else if iso}
+                  <button class="btn sm" id="vm-file-delete" type="button" onclick={() => askDelete(true)}><Icon name="trash" size={14} />Delete selected file</button>
+                {/if}
+              </div>
+              {#if uploadError}<p class="err" role="alert">{uploadError}</p>{/if}
+              {#if fieldErrors.iso}<p class="err" role="alert">{fieldErrors.iso}</p>{/if}
             </div>
-            {#if fieldErrors.preset}<p class="err" role="alert">{fieldErrors.preset}</p>{/if}
-          </div>
+          {:else}
+            <div class="field">
+              <span class="label" id="vm-preset-lbl">System</span>
+              <div class="preset-grid" role="radiogroup" aria-labelledby="vm-preset-lbl">
+                {#each selectedEngine?.presets || [] as p (p.id)}
+                  <label class="preset-opt">
+                    <input
+                      type="radio"
+                      name="vm-preset"
+                      value={p.id}
+                      checked={preset === p.id}
+                      onchange={() => selectPreset(p.id)}
+                    />
+                    <strong>{p.label}</strong>
+                    <span>{presetSummary(p)}</span>
+                  </label>
+                {/each}
+                {#if selectedEngine?.allowCustom}
+                  <label class="preset-opt">
+                    <input
+                      type="radio"
+                      name="vm-preset"
+                      value={CUSTOM_PRESET_ID}
+                      checked={preset === CUSTOM_PRESET_ID}
+                      onchange={() => selectPreset(CUSTOM_PRESET_ID)}
+                    />
+                    <strong>Custom OCI image</strong>
+                    <span>Enter any Tart-compatible image</span>
+                  </label>
+                {/if}
+              </div>
+              {#if fieldErrors.preset}<p class="err" role="alert">{fieldErrors.preset}</p>{/if}
+            </div>
 
-          {#if preset === CUSTOM_PRESET_ID}
+          {/if}
+
+          {#if engine !== 'qemu' && preset === CUSTOM_PRESET_ID}
             <div class="field">
               <label for="vm-source">OCI image</label>
               <input
@@ -609,6 +735,10 @@
                 <input type="checkbox" bind:checked={startAfterCreate} />
                 Start after creation
               </label>
+              <label class="chk">
+                <input type="checkbox" bind:checked={autoStart} />
+                Start with this Mac
+              </label>
             </fieldset>
           </div>
         </div>
@@ -618,7 +748,7 @@
         {/if}
 
         <div class="foot">
-          <button class="btn btn-primary" type="submit" disabled={submitting}>
+          <button class="btn btn-primary" type="submit" disabled={submitting || (engine === 'qemu' && !!upload)}>
             {#if submitting}<span class="spinner" aria-hidden="true"></span>Starting…{:else}Create virtual machine{/if}
           </button>
           <a class="btn" href="/" use:link>Cancel</a>
@@ -740,6 +870,24 @@
     background: var(--surface);
     cursor: pointer;
     text-align: left;
+  }
+  .files {
+    display: contents;
+  }
+  button.preset-opt {
+    font: inherit;
+  }
+  .preset-opt strong {
+    overflow-wrap: anywhere;
+  }
+  .preset-opt.sending {
+    cursor: default;
+  }
+  .file-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
   .preset-opt:hover {
     background: var(--surface-hover);

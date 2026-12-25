@@ -111,6 +111,34 @@ export const api = {
   createVM: (spec) => request('POST', '/api/vms', spec),
   vmJob: () => request('GET', '/api/vms/jobs'),
   cancelVMJob: (id) => request('POST', `/api/vms/jobs/${encodeURIComponent(id)}/cancel`),
+  isos: () => request('GET', '/api/vms/isos'),
+  deleteISO: (name) => request('DELETE', `/api/vms/isos/${encodeURIComponent(name)}`),
+  ejectISO: (id) => request('POST', workloadPath(id, 'eject-iso')),
+  setAutoStart: (id, enabled) => request('PUT', workloadPath(id, 'autostart'), { enabled }),
+  // Uploads a file; onprogress gets 0 to 1. fetch cannot report progress.
+  uploadISO: (name, file, { onprogress, signal } = {}) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/vms/isos?name=${encodeURIComponent(name)}`);
+      xhr.setRequestHeader('X-CSRF-Token', csrf);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => e.lengthComputable && onprogress?.(e.loaded / e.total);
+      xhr.onload = () => {
+        if (xhr.status === 401) events.dispatchEvent(new Event('unauthorized'));
+        let body = {};
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          // not JSON
+        }
+        if (xhr.status === 201) resolve(body);
+        else reject(new ApiError(body.error || `Server error (${xhr.status})`, xhr.status));
+      };
+      xhr.onerror = () => reject(new ApiError('The upload was interrupted', 0));
+      xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+      signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+      xhr.send(file);
+    }),
   displayTicket: (id) => request('POST', workloadPath(id, 'display-ticket')),
   displayURL: (id, ticket, loc = globalThis.location) =>
     `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}${workloadPath(id, 'display')}?ticket=${encodeURIComponent(ticket)}`,

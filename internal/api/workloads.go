@@ -110,7 +110,7 @@ func (s *server) provider(w http.ResponseWriter, id string) (engine.Provider, bo
 }
 
 func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
-	id, action := splitAction(r.PathValue("id"), "start", "stop", "restart", "display-ticket")
+	id, action := splitAction(r.PathValue("id"), "start", "stop", "restart", "display-ticket", "eject-iso")
 	if action == "" {
 		writeErrMsg(w, http.StatusNotFound, "Action not found")
 		return
@@ -133,6 +133,11 @@ func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
 		err = p.Stop(ctx, id)
 	case "restart":
 		err = p.Restart(ctx, id)
+	case "eject-iso":
+		err = engine.ErrUnsupported
+		if e, ok := p.(engine.ISOEjector); ok {
+			err = e.EjectISO(ctx, id)
+		}
 	}
 	if err != nil {
 		writeError(w, err)
@@ -162,8 +167,42 @@ func (s *server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handlePut serves PUT /api/workloads/<id>/console-login.
+// handleSetAutoStart serves PUT /api/workloads/<id>/autostart.
+func (s *server) handleSetAutoStart(w http.ResponseWriter, r *http.Request, id string) {
+	p, ok := s.provider(w, id)
+	if !ok {
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil {
+		writeErrMsg(w, http.StatusBadRequest, "Invalid data: enabled is required")
+		return
+	}
+	a, ok := p.(engine.AutoStarter)
+	if !ok {
+		writeError(w, engine.ErrUnsupported)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
+	defer cancel()
+	if err := a.SetAutoStart(ctx, id, *body.Enabled); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handlePut serves PUT /api/workloads/<id>/console-login and /autostart.
 func (s *server) handlePut(w http.ResponseWriter, r *http.Request) {
+	if id, action := splitAction(r.PathValue("id"), "autostart"); action != "" && validID(id) {
+		s.handleSetAutoStart(w, r, id)
+		return
+	}
 	id, ok := consoleLoginID(r.PathValue("id"))
 	if !ok {
 		writeErrMsg(w, http.StatusNotFound, "Action not found")

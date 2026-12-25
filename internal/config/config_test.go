@@ -114,3 +114,46 @@ func TestResolveBinsTart(t *testing.T) {
 		t.Fatalf("ResolveBins TartBin = %q, want /custom/tart", c.TartBin)
 	}
 }
+
+func TestResolveHomebrewBin(t *testing.T) {
+	look := func(string) (string, error) { return "/usr/bin/found", nil }
+	none := func(string) (string, error) { return "", errors.New("not found") }
+	rel := "bin/qemu-img"
+	for _, tc := range []struct {
+		name, explicit, want string
+		look                 func(string) (string, error)
+		stat                 func(string) (os.FileInfo, error)
+	}{
+		{"explicit wins", "/x/qemu-img", "/x/qemu-img", look, fakeStat("/opt/homebrew/bin/qemu-img")},
+		{"Homebrew beats PATH", "", "/opt/homebrew/bin/qemu-img", look, fakeStat("/opt/homebrew/bin/qemu-img", "/usr/local/bin/qemu-img")},
+		{"usr local second", "", "/usr/local/bin/qemu-img", look, fakeStat("/usr/local/bin/qemu-img")},
+		{"PATH third", "", "/usr/bin/found", look, fakeStat()},
+		{"bare name last", "", "qemu-img", none, fakeStat()},
+	} {
+		if got := resolveHomebrewBin(tc.explicit, rel, tc.look, tc.stat); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestResolveBinsKeepsExplicitQEMUPaths(t *testing.T) {
+	want := Config{DockerBin: "/x/docker", OrbBin: "/x/orb", TartBin: "/x/tart",
+		QEMUBin: "/x/qemu", QEMUImgBin: "/x/img",
+		SocketVMNetClient: "/x/client", SocketVMNetDir: "/x/run"}
+	got := want
+	got.ResolveBins()
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestResolveBinsFillsQEMUDefaults(t *testing.T) {
+	var c Config
+	c.ResolveBins()
+	if c.SocketVMNetDir != "/var/run" { // where its root service can write safely
+		t.Errorf("SocketVMNetDir = %q", c.SocketVMNetDir)
+	}
+	if c.QEMUBin == "" || c.QEMUImgBin == "" || c.SocketVMNetClient == "" || c.SocketVMNetDir == "" {
+		t.Fatalf("empty QEMU path after ResolveBins: %+v", c)
+	}
+}

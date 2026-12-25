@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/hundajejlols/macharbor/internal/execx"
 )
@@ -166,4 +168,36 @@ func (r *Registry) VMCreator(name string) (VMCreator, bool) {
 		}
 	}
 	return nil, false
+}
+
+// ISOLibrary returns the first registered provider with a library of ISO files.
+func (r *Registry) ISOLibrary() (ISOLibrary, bool) {
+	for _, p := range r.providers {
+		if l, ok := p.(ISOLibrary); ok {
+			return l, true
+		}
+	}
+	return nil, false
+}
+
+// AutoStart starts the VMs chosen to start with the Mac, once per boot: a VM
+// stopped by the user stays off when only MacHarbor restarts. The file at path
+// remembers the last boot.
+func (r *Registry) AutoStart(ctx context.Context, path, boot string) {
+	if last, err := os.ReadFile(path); err == nil && boot != "" && string(last) == boot {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, p := range r.providers {
+		if a, ok := p.(AutoStarter); ok {
+			wg.Go(func() { a.AutoStart(ctx) })
+		}
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return
+	}
+	if err := os.WriteFile(path, []byte(boot), 0o600); err != nil {
+		slog.Error("remember the VM autostart", "err", err)
+	}
 }

@@ -10,6 +10,7 @@
   import Display from '../components/Display.svelte';
   import Icon from '../components/Icon.svelte';
   import Terminal from '../components/Terminal.svelte';
+  import VMOptions from '../components/VMOptions.svelte';
   import Tabs from '../components/Tabs.svelte';
   import { api } from '../lib/api.js';
   import { canBackUp } from '../lib/backups.js';
@@ -130,6 +131,7 @@
         <div class="sum-grid">
           <AppDetails {app} details={details.value} part="card" />
           <div class="sum-side">
+            {#key id}<VMOptions workload={w} />{/key}
             {#if canConsole(w)}
               {#key id}<ConsoleLoginBox workload={w} />{/key}
             {/if}

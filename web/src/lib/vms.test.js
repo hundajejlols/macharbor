@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   CUSTOM_PRESET_ID,
   TART_INSTALL_CMD,
+  QEMU_INSTALL_CMD,
   VM_CPU_MAX,
   VM_CPU_MIN,
   VM_DISK_GB_MAX,
   VM_DISK_GB_MIN,
   VM_MEMORY_GB_MAX,
   VM_MEMORY_GB_MIN,
+  checkUpload,
   checkVM,
+  uploadName,
   presetDefaults,
   presetSummary,
   vmJobSteps,
@@ -213,5 +216,59 @@ describe('vmJobSteps and vmStageLabel', () => {
     expect(vmStageLabel('starting')).toBe('Starting virtual machine…');
     expect(vmStageLabel('ready')).toBe('Ready');
     expect(vmStageLabel('')).toBe('Starting…');
+  });
+});
+
+describe('QEMU virtual machines', () => {
+  const qemuInfo = { engine: 'qemu', label: 'QEMU', available: true, allowCustom: true, supportsBridge: false, bridgeReason: 'See the FAQ', presets: [] };
+  const form = { engine: 'qemu', iso: 'debian.iso', name: 'debian-lab', cpu: 2, memoryGB: 4, diskGB: 20, network: 'nat', startAfterCreate: true, autoStart: true };
+
+  it('sends the uploaded file instead of an OCI image', () => {
+    const { errors, spec } = checkVM(form, { engineInfo: qemuInfo });
+    expect(errors).toEqual({});
+    expect(spec).toEqual({
+      engine: 'qemu',
+      name: 'debian-lab',
+      iso: 'debian.iso',
+      cpu: 2,
+      memoryMB: 4096,
+      diskGB: 20,
+      network: 'nat',
+      startAfterCreate: true,
+      autoStart: true,
+    });
+  });
+
+  it('requires a file', () => {
+    expect(checkVM({ ...form, iso: '' }, { engineInfo: qemuInfo }).errors.iso).toBeTruthy();
+  });
+
+  it('has no download step', () => {
+    const job = { engine: 'qemu', state: 'running', stage: 'configuring', percent: 20 };
+    expect(vmJobSteps(job).map((s) => [s.id, s.status])).toEqual([
+      ['configuring', 'active'],
+      ['starting', 'pending'],
+    ]);
+    expect(vmJobSteps({ ...job, stage: 'starting', percent: 95 }).map((s) => s.status)).toEqual(['done', 'active']);
+    expect(vmJobSteps({ ...job, stage: 'Starting', percent: 0 }).map((s) => s.status)).toEqual(['active', 'pending']);
+  });
+
+  it('turns file names into ones the server accepts', () => {
+    expect(uploadName('Win 11 (arm).ISO')).toBe('Win-11-arm-.iso');
+    expect(uploadName('.hidden.img')).toBe('hidden.img');
+    expect(uploadName('debian-13_arm64.qcow2')).toBe('debian-13_arm64.qcow2');
+    expect(uploadName(`${'a'.repeat(200)}.iso`)).toHaveLength(132);
+  });
+
+  it('checks a file before the upload', () => {
+    const files = [{ name: 'a.iso', size: 1 }];
+    expect(checkUpload({ name: 'b.iso', size: 5 }, files)).toBe('');
+    expect(checkUpload({ name: 'a.iso', size: 5 }, files)).toContain('already');
+    expect(checkUpload({ name: 'b.zip', size: 5 }, files)).toContain('.iso');
+    expect(checkUpload({ name: 'b.iso', size: 0 }, files)).toContain('empty');
+  });
+
+  it('knows how to install QEMU', () => {
+    expect(QEMU_INSTALL_CMD).toBe('brew install qemu');
   });
 });

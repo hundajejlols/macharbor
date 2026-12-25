@@ -37,11 +37,12 @@ const (
 )
 
 var (
-	_ engine.Provider  = (*Provider)(nil)
-	_ engine.VMCreator = (*Provider)(nil)
-	_ engine.Detailer  = (*Provider)(nil)
-	_ engine.Consoler  = (*Provider)(nil)
-	_ engine.Displayer = (*Provider)(nil)
+	_ engine.Provider    = (*Provider)(nil)
+	_ engine.VMCreator   = (*Provider)(nil)
+	_ engine.Detailer    = (*Provider)(nil)
+	_ engine.Consoler    = (*Provider)(nil)
+	_ engine.Displayer   = (*Provider)(nil)
+	_ engine.AutoStarter = (*Provider)(nil)
 )
 
 type ipCacheEntry struct {
@@ -183,6 +184,7 @@ func (p *Provider) List(ctx context.Context) ([]engine.Workload, error) {
 		ws[i].Image = meta.Source
 		ws[i].Ports = []string{}
 		ws[i].CreatedByTool = meta.CreatedByTool
+		ws[i].AutoStart = meta.AutoStart
 		ws[i].OS = osName
 		ws[i].HasDisplay = hasDisplay
 	}
@@ -682,6 +684,7 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 		OS:            osName,
 		Network:       network,
 		BridgeIf:      bridgeIf,
+		AutoStart:     spec.AutoStart,
 		CreatedByTool: true,
 		CreatedAt:     time.Now().UTC(),
 	}

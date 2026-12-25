@@ -9,6 +9,24 @@ export const VM_DISK_GB_MIN = 1;
 export const VM_DISK_GB_MAX = 4096;
 export const CUSTOM_PRESET_ID = 'custom';
 export const TART_INSTALL_CMD = 'brew install openai/tools/tart';
+export const QEMU_INSTALL_CMD = 'brew install qemu';
+export const UPLOAD_ACCEPT = '.iso,.qcow2,.img,.raw';
+
+// uploadName turns the name of a local file into one that the server accepts.
+export function uploadName(name) {
+  const dot = name.lastIndexOf('.');
+  const base = dot < 0 ? name : name.slice(0, dot);
+  const ext = dot < 0 ? '' : name.slice(dot).toLowerCase();
+  return base.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 128) + ext;
+}
+
+// checkUpload returns why a file cannot be uploaded, or "".
+export function checkUpload(file, files) {
+  if (!/^[^.].*\.(iso|qcow2|img|raw)$/.test(uploadName(file.name))) return 'Choose an .iso, .qcow2, .img or .raw file.';
+  if (!file.size) return 'This file is empty.';
+  if (files.some((f) => f.name === uploadName(file.name))) return `There is already a file named ${uploadName(file.name)}.`;
+  return '';
+}
 
 const BRIDGE_IF_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/;
 
@@ -61,6 +79,9 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
     errors.engine = engineInfo.reason || 'Selected VM engine is not available.';
   }
 
+  // QEMU starts from an uploaded file, Tart from an OCI image.
+  const uploads = engine === 'qemu';
+  const iso = String(form?.iso || '');
   let source = String(form?.source || '').trim();
   let presetID = '';
   if (preset && preset !== CUSTOM_PRESET_ID) {
@@ -73,7 +94,9 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
     }
   }
 
-  if (!source) {
+  if (uploads) {
+    if (!iso) errors.iso = 'Choose or upload a file.';
+  } else if (!source) {
     errors.source = 'Enter an OCI image, for example ghcr.io/cirruslabs/ubuntu:latest.';
   } else if (source.startsWith('-') || /\s|\0/.test(source)) {
     errors.source = "OCI image must not contain spaces or start with '-'.";
@@ -115,7 +138,7 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
   const spec = {
     engine,
     name,
-    source,
+    ...(uploads ? { iso } : { source }),
     ...(presetID ? { preset: presetID } : {}),
     cpu,
     memoryMB,
@@ -123,6 +146,7 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
     network,
     ...(network === 'bridged' ? { bridgeIf } : {}),
     startAfterCreate: Boolean(form?.startAfterCreate),
+    ...(form?.autoStart ? { autoStart: true } : {}),
   };
 
   return { errors, spec };
@@ -141,8 +165,6 @@ export function vmStageLabel(stage) {
   return STAGE_LABELS[raw.toLowerCase()] || raw;
 }
 
-const STAGE_ORDER = ['cloning', 'configuring', 'starting'];
-
 // vmJobSteps builds the ordered step checklist for Variant B's progress view.
 export function vmJobSteps(job, { startAfterCreate = true } = {}) {
   const rawStage = String(job?.stage || '').trim();
@@ -151,7 +173,7 @@ export function vmJobSteps(job, { startAfterCreate = true } = {}) {
   const stage = isInitial ? '' : rawStage.toLowerCase();
   const includeStart = startAfterCreate || stage === 'starting';
   const defs = [
-    { id: 'cloning', label: 'Download image' },
+    ...(job?.engine === 'qemu' ? [] : [{ id: 'cloning', label: 'Download image' }]),
     { id: 'configuring', label: 'Configure hardware' },
     ...(includeStart ? [{ id: 'starting', label: 'Start virtual machine' }] : []),
   ];
@@ -160,7 +182,7 @@ export function vmJobSteps(job, { startAfterCreate = true } = {}) {
     return defs.map((d) => ({ ...d, status: 'done' }));
   }
 
-  const idx = STAGE_ORDER.indexOf(stage);
+  const idx = defs.findIndex((d) => d.id === stage);
   const activeIdx = idx >= 0 ? idx : 0;
   return defs.map((d, i) => ({
     ...d,

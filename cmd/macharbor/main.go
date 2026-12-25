@@ -31,6 +31,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/qemu"
 	"github.com/hundajejlols/macharbor/internal/tart"
 	"github.com/hundajejlols/macharbor/internal/update"
 	"github.com/hundajejlols/macharbor/internal/vmid"
@@ -215,7 +216,9 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	cfg.ResolveBins()
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	tartProv := tart.New(execx.OSRunner{}, cfg.TartBin, cfg.DataDir)
-	reg := engine.NewRegistry(prov, tartProv)
+	qemuProv := qemu.New(execx.OSRunner{}, cfg)
+	qemuProv.CleanUp()
+	reg := engine.NewRegistry(prov, tartProv, qemuProv)
 	reg.SetVMIDs(vmids)
 	vmJobs := vmjob.New(reg)
 	defer vmJobs.Close(8 * time.Second)
@@ -321,6 +324,20 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	go func() { defer close(collectDone); collector.Run(collectCtx) }()
 	stopCollector := func() { stopCollect(); <-collectDone }
 	defer stopCollector()
+
+	// VMs keep running when the server ends; only an unfinished start is undone.
+	vmStartCtx, stopVMStart := context.WithCancel(ctx)
+	vmStartDone := make(chan struct{})
+	go func() {
+		defer close(vmStartDone)
+		// A new ID at every boot of the Mac.
+		boot, err := syscall.Sysctl("kern.bootsessionuuid")
+		if err != nil {
+			slog.Warn("read the boot ID", "err", err)
+		}
+		reg.AutoStart(vmStartCtx, filepath.Join(cfg.DataDir, "autostart-boot"), boot)
+	}()
+	defer func() { stopVMStart(); <-vmStartDone }()
 
 	if checker != nil {
 		checkCtx, stopCheck := context.WithCancel(ctx)

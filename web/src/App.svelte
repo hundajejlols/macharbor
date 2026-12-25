@@ -7,7 +7,7 @@
   import { dismissable } from './lib/dismiss.js';
   import { api, events } from './lib/api.js';
   import { backups, closeBackup, unwatchBackups, watchBackups } from './lib/backups.svelte.js';
-  import { refresh, reset, start } from './lib/live.svelte.js';
+  import { live, refresh, reset, start } from './lib/live.svelte.js';
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
   import { forgetUpdate, panelIsStale, updatedTo } from './lib/update.js';
@@ -106,6 +106,8 @@
   }
 
   function ondeleted(w) {
+    // The next list from the server can still be seconds away.
+    live.workloads = live.workloads.filter((x) => x.id !== w.id);
     notify(`Deleted ${w.name}`, 'success');
     if (['detail', 'project'].includes(router.route.name)) navigate('/', { replace: true });
     refresh();
