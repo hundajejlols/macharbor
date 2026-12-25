@@ -6,6 +6,9 @@ things.
 
 ## [Unreleased]
 
+- **Stop** and **Restart** shut a Tart virtual machine down properly; before, they
+  cut its power. Needs Tart 2.12.0 or newer.
+
 ## [0.5.0] - 2026-12-25
 
 Full virtual machines next to your containers. Coming from an earlier version, use

@@ -62,6 +62,7 @@ type Provider struct {
 	runner           *detachedRunner
 	meta             *metaStore
 	bridgeInterfaces func() []string
+	stopGrace        time.Duration // how long a guest may take to shut down
 
 	mu      sync.Mutex
 	ipCache map[string]ipCacheEntry
@@ -79,6 +80,7 @@ func New(r execx.Runner, tartBin, dataDir string) *Provider {
 		runner:           newDetachedRunner(tartBin, filepath.Join(dataDir, "tart-runs")),
 		meta:             newMetaStore(filepath.Join(dataDir, "tart-meta")),
 		bridgeInterfaces: detectBridgeInterfaces,
+		stopGrace:        defaultStopGrace,
 		ipCache:          map[string]ipCacheEntry{},
 		osCache:          map[string]osCacheEntry{},
 	}
@@ -328,17 +330,22 @@ func (p *Provider) Start(ctx context.Context, id string) error {
 	return err
 }
 
-// Stop gracefully stops a running Tart VM and removes its run state file.
+// Stop shuts a VM down, and cuts its power when the guest does not follow in
+// time or cannot be asked.
 func (p *Provider) Stop(ctx context.Context, id string) error {
 	name, err := route(id)
 	if err != nil {
 		return err
 	}
+	if _, running, err := p.ownPID(name); err == nil && running {
+		if err := p.ShutDown(ctx, id, p.stopGrace); err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
 	if err := p.cli.Stop(ctx, name); err != nil {
 		return err
 	}
-	_ = p.runner.removeState(name)
-	p.clearCachedIP(name)
+	p.markStopped(name)
 	return nil
 }
 

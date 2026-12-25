@@ -230,12 +230,21 @@ func (c *CLI) Set(ctx context.Context, name string, cpu, memMB, diskGB int) erro
 	return err
 }
 
-// Stop gracefully stops a running Tart VM.
+// Stop ends a running Tart VM at once: the guest does not shut down.
 func (c *CLI) Stop(ctx context.Context, name string) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
 	_, err := c.run(ctx, "stop", "--", name)
+	return err
+}
+
+// Exec runs a command in a VM that has the Tart Guest Agent.
+func (c *CLI) Exec(ctx context.Context, name string, cmd ...string) error {
+	if err := validateName(name); err != nil {
+		return err
+	}
+	_, err := c.run(ctx, append([]string{"exec", name}, cmd...)...)
 	return err
 }
 

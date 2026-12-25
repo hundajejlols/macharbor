@@ -53,6 +53,8 @@ type Workload struct {
 var (
 	ErrUnsupported = errors.New("operation not supported")
 	ErrNotFound    = errors.New("workload not found")
+	// ErrStillOn: a VM was asked to shut down but did not do so in time.
+	ErrStillOn = errors.New("the VM is still on")
 )
 
 // ErrInvalid marks caller input that failed validation (HTTP 400).
