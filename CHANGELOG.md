@@ -6,11 +6,26 @@ things.
 
 ## [Unreleased]
 
-- **Full virtual machines** with Tart (ready-made Linux and macOS) or QEMU (your
-  own ISO and disk images for ARM64), with their screen in the browser. Install
-  the engine you want with Homebrew.
+## [0.5.0] - 2026-12-25
+
+Full virtual machines next to your containers. Coming from an earlier version, use
+**Update** in the panel or run `macharbor update`; your account, settings and
+backups stay as they are.
+
+- **Full virtual machines** with Tart (ready-made Linux and macOS, on Apple
+  Silicon) or QEMU (your own ISO and disk images for ARM64). Install the engine you
+  want with Homebrew and choose **+ New -> Virtual machine**.
+- **Display:** the screen of a virtual machine opens in the browser.
+- **Installer files for QEMU** are uploaded in the panel, and **Eject** removes the
+  disc once the system is installed.
 - **Start with this Mac:** choose for every virtual machine whether it starts
-  after a restart of the Mac.
+  after a restart of the Mac. MacHarbor itself must start at login.
+- **An address of its own:** with bridged networking a virtual machine gets an
+  address from your router, like any other device. QEMU needs a separate network
+  service for this; see the [FAQ](docs/faq.md).
+
+Known limits: backups do not include virtual machines yet, and with NAT neither the
+Mac nor other devices can connect to a QEMU machine.
 
 ## [0.4.0] - 2026-12-25
 

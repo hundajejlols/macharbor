@@ -6,7 +6,7 @@
 
 **Proxmox doesn't run on macOS. MacHarbor is a free, open-source web panel for turning a headless Mac mini (or any Mac) into a home server.**
 
-Manage [OrbStack](https://orbstack.dev) containers, Compose projects, and Linux machines from any browser on your network, with live metrics, built-in backups, and in-browser consoles.
+Manage [OrbStack](https://orbstack.dev) containers, Compose projects, Linux machines, and full virtual machines from any browser on your network, with live metrics, built-in backups, and in-browser consoles.
 
 [![Latest release](https://img.shields.io/github/v/release/hundajejlols/macharbor?label=release)](https://github.com/hundajejlols/macharbor/releases/latest)
 [![CI](https://github.com/hundajejlols/macharbor/actions/workflows/ci.yml/badge.svg)](https://github.com/hundajejlols/macharbor/actions/workflows/ci.yml)
@@ -77,15 +77,15 @@ As of December 2026:
 
 | | MacHarbor | [Proxmacs](https://github.com/buldezir/proxmacs) | [Udon](https://udon.sh) |
 | --- | --- | --- | --- |
-| **Workloads** | Containers, Compose projects, and Linux machines via OrbStack | Full Linux and macOS VMs via Tart (QEMU on Linux) | Containers (Apple container engine or OrbStack), Linux VMs, app catalog |
+| **Workloads** | Containers, Compose projects, and Linux machines via OrbStack; full VMs via Tart or QEMU | Full Linux and macOS VMs via Tart (QEMU on Linux) | Containers (Apple container engine or OrbStack), Linux VMs, app catalog |
 | **Macs** | Apple Silicon and Intel (any macOS supported by OrbStack) | Apple Silicon (macOS 26+) or Linux on Mac | Apple Silicon (macOS 26+) |
 | **Backups** | Manual or daily backups to a folder or drive, with in-place or copy restore | VM backups to a drive, network share, or Proxmox Backup Server | See its site |
 | **License & price** | Free, MIT | Free, AGPL-3.0 | Paid one-time license after trial |
 
 - **Choose MacHarbor** for Docker containers, Compose stacks, and lightweight
   Linux machines in one self-hosted panel, or if you run an Intel Mac.
-- **Choose Proxmacs** if you need full virtual machines and offsite backups
-  today (MacHarbor does not run full VMs yet).
+- **Choose Proxmacs** if you need backups of full virtual machines today
+  (MacHarbor runs full VMs but does not back them up yet).
 - **Choose Udon** if you want a curated app catalog, built-in file sharing, or
   an AI assistant.
 
@@ -99,6 +99,9 @@ As of December 2026:
   (`~/` supported), and environment variables, with live port-conflict checks
   and free-port suggestions. Manage and delete whole Compose projects as one
   app.
+- **Full virtual machines:** Linux and macOS with [Tart](https://tart.run), or
+  your own ARM64 ISO and disk images with QEMU, with their screen in the browser
+  and a **Start with this Mac** switch. See the [FAQ](docs/faq.md) for setup.
 - **History charts:** CPU, memory, network, and disk history for the Mac (and
   CPU/memory for each app) over the last hour, day, week, month, or year,
   persisted across restarts.
@@ -138,8 +141,6 @@ As of December 2026:
 What is planned next (tracked in order of delivery):
 
 - [ ] **Homebrew tap** (`brew install`) and Homebrew update support in the panel
-- [ ] **Full virtual machines with [Tart](https://tart.run)** on Apple Silicon
-- [ ] **QEMU** as a second virtual machine engine
 - [ ] **macOS server mode** to tune a Mac for always-on headless operation
 - [ ] **Native macOS services** (such as Ollama) managed alongside containers
 - [ ] **Background tasks & activity log bar** in the panel
