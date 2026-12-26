@@ -30,8 +30,9 @@ Manage [OrbStack](https://orbstack.dev) containers, Compose projects, Linux mach
 
 ## Quick start
 
-**Requires** a Mac (Apple Silicon or Intel) with [OrbStack](https://orbstack.dev)
-installed and running.
+**Requires** only a Mac. The setup installs [OrbStack](https://orbstack.dev) and
+the rest for you on Apple Silicon with macOS 15 or newer. On an Intel Mac it links
+to the download pages of OrbStack and Tailscale instead.
 
 **1. Download** the latest release and verify its checksum (for an Intel Mac,
 replace `arm64` with `amd64`):
@@ -51,13 +52,22 @@ mv macharbor-darwin-arm64 macharbor && chmod +x macharbor
 ~/macharbor/macharbor serve
 ```
 
-**3. Finish setup in your browser:** on the first run, MacHarbor opens a guided
-setup (creating your admin account, preparing the Mac to run all day as a
-server, installing Homebrew, OrbStack, Tailscale,
-Tart and QEMU as you need them, choosing LAN-only or Tailscale access, and
-optionally enabling start at login). On a **headless Mac mini**, open one of the
-setup links printed in the terminal from another computer. Accept the
-self-signed HTTPS certificate warning once.
+**3. Finish the setup in your browser.** On the first run MacHarbor opens a guide
+with five steps. Everything after the first one can be skipped and done later in
+the panel:
+
+| Step | What happens |
+| --- | --- |
+| **Account** | You create the login for the panel. |
+| **Server** | One click prepares the Mac to run all day: no sleep, start after a power failure, SSH and more. Or answer a question for each. |
+| **Programs** | A button each for Homebrew, OrbStack, Tailscale, Tart and QEMU. Take what you need. |
+| **Access** | Home network only, or also your own devices over Tailscale. |
+| **Start** | MacHarbor starts at login. Then, if you like, it restarts the Mac and shows what came back by itself. |
+
+On a **headless Mac mini**, open one of the setup links printed in the terminal
+from another computer. Accept the self-signed HTTPS certificate warning once.
+When macOS needs your Mac password, it asks in a window on the Mac's own screen,
+never in the browser; without a screen, the page gives you a command for SSH.
 
 After setup, open **`https://<your-mac>.local:8443`** (or
 `https://localhost:8443` locally). To skip the browser wizard, set a password in
@@ -147,7 +157,6 @@ What is planned next (tracked in order of delivery):
 
 - [ ] **Homebrew tap** (`brew install`) and Homebrew update support in the panel
 - [ ] **Native macOS services** (such as Ollama) managed alongside containers
-- [ ] **Background tasks & activity log bar** in the panel
 
 ## Security
 

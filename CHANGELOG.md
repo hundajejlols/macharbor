@@ -6,6 +6,14 @@ things.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+The setup now does the whole job: it prepares the Mac to run as a server and installs
+the programs it needs. All of it is also in the panel: click the name of your Mac and
+open **Server** or **Programs**. Use **Update** in the panel or run `macharbor update`;
+your account, settings and backups stay as they are, and nothing on the Mac changes
+until you ask for it.
+
 - **Make this Mac a server:** a new step of the setup, also a tab on the page of your Mac.
   **Express** does everything with one click, **Advanced** asks about each thing first:
   never sleep, start again after a power failure and when power is connected, screen saver
@@ -25,14 +33,18 @@ things.
   Tailscale instead.
 - **First-run setup:** your account is saved in the first step and you are logged in at
   once. If you close or reload the page, log in and go on where the rest of the setup
-  waits. The access choice works without a restart, and the page shows how strong your
-  password is.
+  waits. The access choice works without a restart, and the page warns about a password
+  that is easy to guess.
 - **macOS permissions survive updates:** releases are now signed with the same
   certificate every time, so macOS keeps the permissions you gave MacHarbor, such as
   access to a backup folder. It asks one last time after the update to this version.
 - **Backups no longer hang on a macOS question:** when macOS asks on the Mac's screen
   whether MacHarbor may use a folder, the panel says so. Without an answer the backup ends
   with a clear message, and your app keeps running.
+
+Known limits: tested on Apple Silicon with macOS 26, partly in a virtual machine. Not
+tested: Intel Macs, a Mac with FileVault, and a start after a real power failure. OrbStack
+or Tailscale can stop the restart test while they still wait for your first clicks on the Mac.
 
 ## [0.6.1] - 2026-12-26
 
