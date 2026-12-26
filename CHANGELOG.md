@@ -6,6 +6,12 @@ things.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+A task log at the bottom of the panel. Use **Update** in the panel or run
+`macharbor update`; your account, settings and backups stay as they are. The log is
+empty at first and fills from the update on.
+
 - **Tasks:** a bar at the bottom of the panel lists what MacHarbor did and does: starts,
   stops, new and deleted objects, backups, restores and updates, with the time, the user
   and the result. A running task shows its progress; click a task to see why it failed.
