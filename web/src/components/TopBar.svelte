@@ -82,6 +82,13 @@
     <span class="reconnect" role="status" title="Reconnecting…"><span class="spinner" aria-hidden="true"></span><span class="reconnect-text">Reconnecting…</span></span>
   {/if}
   <span class="sp"></span>
+  <Menu class="btn btn-primary new">
+    {#snippet button()}<Icon name="plus" size={14} /><span class="new-text">New</span>{/snippet}
+    <a href="/new/container" use:link>Container</a>
+    <a href="/new/compose" use:link>Compose project</a>
+    <a href="/new/machine" use:link>Linux machine</a>
+    <a href="/new/vm" use:link>Virtual machine</a>
+  </Menu>
   <Menu class="btn who" label="Account: {username}">
     {#snippet button()}<Icon name="user" /><span class="name">{username}</span>{/snippet}
     <button type="button" onclick={onlogout}>Log out</button>
@@ -175,6 +182,9 @@
       padding: 0;
       border-color: transparent;
     }
+    .top :global(.new) {
+      min-height: 40px;
+    }
     .name {
       display: none;
     }
@@ -193,7 +203,12 @@
     .ver {
       max-width: 5rem;
     }
-    /* The spinner only; the text stays for screen readers. */
+    .top :global(.new) {
+      width: 40px;
+      padding: 0;
+    }
+    /* Icons only; the text stays for screen readers. */
+    .new-text,
     .reconnect-text {
       position: absolute;
       width: 1px;

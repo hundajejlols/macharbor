@@ -5,7 +5,6 @@
   import BackupsTab from '../components/BackupsTab.svelte';
   import ChartPicks from '../components/ChartPicks.svelte';
   import Icon from '../components/Icon.svelte';
-  import Menu from '../components/Menu.svelte';
   import MetricChart from '../components/MetricChart.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Terminal from '../components/Terminal.svelte';
@@ -127,13 +126,6 @@
         <h2>Apps</h2>
         {#if live.loaded && !emptyState}
           <input class="input" type="search" placeholder="Filter" aria-label="Filter apps" autocomplete="off" bind:value={query} />
-          <Menu class="btn btn-primary">
-            {#snippet button()}<Icon name="plus" size={14} />New{/snippet}
-            <a href="/new/container" use:link>Container</a>
-            <a href="/new/compose" use:link>Compose project</a>
-            <a href="/new/machine" use:link>Linux machine</a>
-            <a href="/new/vm" use:link>Virtual machine</a>
-          </Menu>
         {/if}
       </div>
       {#if !live.loaded}

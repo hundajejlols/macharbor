@@ -52,9 +52,14 @@
   let error = $state('');
   let width = $state(0);
 
+  // Props that are spread from one object all count as changed with every live
+  // sample. Compared by value, only another target or period clears the chart.
+  const shownTarget = $derived(target);
+  const shownRange = $derived(range);
+
   $effect(() => {
-    const t = target;
-    const r = range;
+    const t = shownTarget;
+    const r = shownRange;
     let alive = true;
     data = null;
     loading = true;

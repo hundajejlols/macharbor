@@ -6,6 +6,9 @@ things.
 
 ## [Unreleased]
 
+- **Charts of an app** no longer blink with "Loading…" every few seconds.
+- **New** is in the top right corner now, next to your account, on every page.
+
 ## [0.7.1] - 2026-12-26
 
 Two fixes for the new setup, found on a real Mac mini. Use **Update** in the panel or run
