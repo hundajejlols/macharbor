@@ -1,5 +1,5 @@
 // Minimal History API router. Paths: /, /w/<id...>, /p/<project>,
-// /new/{container,compose,machine}. ?tab= names the tab of a page.
+// /new/{container,compose,machine,vm}, /settings/<section>. ?tab= names the tab of a page.
 import { match } from './match.js';
 
 let path = $state(typeof location === 'undefined' ? '/' : location.pathname);

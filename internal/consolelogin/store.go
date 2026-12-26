@@ -111,6 +111,13 @@ func (s *Store) Get(key string) (Entry, bool) {
 	return e, ok
 }
 
+// All returns a copy of the entries by key.
+func (s *Store) All() map[string]Entry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cloneLocked()
+}
+
 // SetHashed stores user with a bcrypt hash of password under key.
 func (s *Store) SetHashed(key, user, password string) error {
 	s.mu.RLock()

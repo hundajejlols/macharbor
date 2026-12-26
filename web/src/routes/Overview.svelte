@@ -15,6 +15,7 @@
   import { formatBytes, formatPercent, formatRate, formatRunning, percentOf } from '../lib/format.js';
   import { live } from '../lib/live.svelte.js';
   import { NODE_TABS, barPercent, engineDown, overviewEmptyState, pickNodeTab } from '../lib/overview.js';
+  import { prefs } from '../lib/prefs.svelte.js';
   import { link, router } from '../lib/router.svelte.js';
 
   let { ondelete } = $props();
@@ -46,7 +47,7 @@
   );
 
   // One choice of period and values drives all four charts.
-  let range = $state('hour');
+  let range = $state(prefs.range);
   let kind = $state('avg');
   const hostSample = $derived(
     h ? { cpu: h.cpuPercent, memUsed: h.memUsed, memTotal: h.memTotal, diskUsed: h.diskUsed, diskTotal: h.diskTotal, rx: h.netRxBps, tx: h.netTxBps } : null,

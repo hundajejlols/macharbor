@@ -106,6 +106,8 @@ type Options struct {
 	Restart RestartTest
 	// Programs serves /api/programs; nil means that it is not available.
 	Programs Programs
+	// Settings serves /api/settings; nil means that it is not available.
+	Settings *PanelSettings
 	// FirstRun is the unfinished setup; nil means that there is none.
 	FirstRun *FirstRun
 }
@@ -206,6 +208,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 		bcryptSem:      make(chan struct{}, maxConcurrentLogins),
 		displayTickets: newDisplayTicketStore(displayTicketTTL, time.Now),
 	}
+	s.idle.Store(int64(opts.ConsoleIdle))
 	mux := http.NewServeMux()
 	s.authRoutes(mux)
 	s.routes(mux)
@@ -215,6 +218,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	s.programRoutes(mux)
 	s.serverSetupRoutes(mux)
 	s.restartRoutes(mux)
+	s.settingsRoutes(mux)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.HandleFunc("/", staticHandler(opts.Static))
 	return securityHeaders(s.requireAuth(mux))
@@ -227,6 +231,7 @@ type server struct {
 	opts           Options
 	bcryptSem      chan struct{}
 	displayTickets *displayTicketStore
+	idle           atomic.Int64                      // time.Duration, see Options.ConsoleIdle
 	names          atomic.Pointer[map[string]string] // workload ID -> name
 }
 

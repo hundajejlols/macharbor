@@ -91,6 +91,46 @@ func (a Agent) Write() error {
 	return os.Rename(tmp.Name(), a.plistPath())
 }
 
+// State says whether the agent file starts this copy of MacHarbor.
+type State int
+
+const (
+	Off State = iota
+	On
+	OtherCopy // the file starts another binary
+)
+
+// ErrOtherCopy means that the agent file belongs to another copy of MacHarbor.
+var ErrOtherCopy = errors.New("another copy of MacHarbor already starts at login on this Mac")
+
+// State reads the agent file.
+func (a Agent) State() (State, error) {
+	raw, err := os.ReadFile(a.plistPath())
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return Off, nil
+	case err != nil:
+		return Off, err
+	case strings.Contains(string(raw), "<string>"+xmlEscaper.Replace(a.Exe)+"</string>"):
+		return On, nil
+	}
+	return OtherCopy, nil
+}
+
+// Remove deletes the agent file, so launchd does not start the server at the
+// next login. A running server stays: launchd keeps the job it has loaded.
+func (a Agent) Remove() error {
+	switch st, err := a.State(); {
+	case err != nil:
+		return err
+	case st == Off:
+		return nil
+	case st == OtherCopy:
+		return ErrOtherCopy
+	}
+	return os.Remove(a.plistPath())
+}
+
 // Start loads the written agent, replacing a loaded one, and launchd starts
 // the server. The port must be free.
 func (a Agent) Start(ctx context.Context) error {

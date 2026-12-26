@@ -11,6 +11,8 @@ const STATIC = {
 export function match(pathname) {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (STATIC[p]) return { name: STATIC[p], params: {} };
+  const settings = /^\/settings(?:\/([a-z]+))?$/.exec(p);
+  if (settings) return { name: 'settings', params: { section: settings[1] || '' } };
   if (p.startsWith('/w/') && p.length > 3) {
     try {
       const id = p.slice(3).split('/').map(decodeURIComponent).join('/');

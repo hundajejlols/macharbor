@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	// SessionTTL is the sliding session lifetime since last use.
+	// SessionTTL is the default sliding session lifetime since last use.
 	SessionTTL = 12 * time.Hour
 	// MaxFailures is the number of failed logins per IP per window.
 	MaxFailures = 5
@@ -37,16 +37,48 @@ type Sessions struct {
 	now func() time.Time
 	mu  sync.Mutex
 	m   map[string]*Session
+	ttl time.Duration
 }
 
 // NewSessions creates a store using the given clock.
 func NewSessions(now func() time.Time) *Sessions {
-	return &Sessions{now: now, m: map[string]*Session{}}
+	return &Sessions{now: now, m: map[string]*Session{}, ttl: SessionTTL}
+}
+
+// SetTTL changes the lifetime since last use, also of the sessions that exist.
+func (s *Sessions) SetTTL(ttl time.Duration) {
+	s.mu.Lock()
+	s.ttl = ttl
+	s.mu.Unlock()
+}
+
+// Others counts the sessions besides token.
+func (s *Sessions) Others(token string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(s.now())
+	n := len(s.m)
+	if _, ok := s.m[token]; ok {
+		n--
+	}
+	return n
+}
+
+// KeepOnly ends every session but token, which belongs to user from now on.
+func (s *Sessions) KeepOnly(token, user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.m[token]
+	s.m = map[string]*Session{}
+	if ok {
+		v.Username = user
+		s.m[token] = v
+	}
 }
 
 func (s *Sessions) pruneLocked(now time.Time) {
 	for k, v := range s.m {
-		if now.Sub(v.lastUsed) > SessionTTL {
+		if now.Sub(v.lastUsed) > s.ttl {
 			delete(s.m, k)
 		}
 	}
@@ -72,7 +104,7 @@ func (s *Sessions) Get(token string) (Session, bool) {
 		return Session{}, false
 	}
 	now := s.now()
-	if now.Sub(v.lastUsed) > SessionTTL {
+	if now.Sub(v.lastUsed) > s.ttl {
 		delete(s.m, token)
 		return Session{}, false
 	}
@@ -90,7 +122,7 @@ func (s *Sessions) Valid(token string) bool {
 	if !ok {
 		return false
 	}
-	if s.now().Sub(v.lastUsed) > SessionTTL {
+	if s.now().Sub(v.lastUsed) > s.ttl {
 		delete(s.m, token)
 		return false
 	}

@@ -2,20 +2,11 @@
   // The task log at the bottom of every page: what MacHarbor did and does.
   import { MediaQuery } from 'svelte/reactivity';
   import { live } from '../lib/live.svelte.js';
-  import { openAtFirst, taskDuration, taskFacts, taskStart, taskStatus, taskTitle, taskUser } from '../lib/tasks.js';
+  import { prefs } from '../lib/prefs.svelte.js';
+  import { taskDuration, taskFacts, taskStart, taskStatus, taskTitle, taskUser } from '../lib/tasks.js';
   import Icon from './Icon.svelte';
 
-  const KEY = 'mh_tasks'; // "open" or "closed", the choice in this browser
-
-  function stored() {
-    try {
-      return localStorage.getItem(KEY);
-    } catch {
-      return null; // storage is blocked
-    }
-  }
-
-  let open = $state(openAtFirst(stored(), matchMedia('(max-width: 900px), (max-height: 600px)').matches));
+  const open = $derived(prefs.tasksOpen);
   let height = $state(0);
   let shown = $state(null); // ID of the task whose details are open
   let now = $state(Date.now());
@@ -38,14 +29,7 @@
   });
   $effect(() => () => document.documentElement.style.removeProperty('--tasks-h'));
 
-  function toggle() {
-    open = !open;
-    try {
-      localStorage.setItem(KEY, open ? 'open' : 'closed');
-    } catch {
-      // The choice lasts until the page is loaded again.
-    }
-  }
+  const toggle = () => (prefs.tasksOpen = !open);
 </script>
 
 {#snippet status(t)}

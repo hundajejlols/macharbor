@@ -155,6 +155,12 @@ export const api = {
   displayTicket: (id) => request('POST', workloadPath(id, 'display-ticket')),
   displayURL: (id, ticket, loc = globalThis.location) =>
     `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}${workloadPath(id, 'display')}?ticket=${encodeURIComponent(ticket)}`,
+  // The settings of MacHarbor itself.
+  settings: () => request('GET', '/api/settings'),
+  saveSettings: (change) => request('PUT', '/api/settings', change),
+  changeAccount: (change) => request('POST', '/api/settings/account', change),
+  logoutOthers: () => request('POST', '/api/settings/logout-others'),
+  removeSavedLogin: (key, panelPassword) => request('DELETE', '/api/settings/console-logins', { key, panelPassword }),
   update: ({ signal } = {}) => request('GET', '/api/update', undefined, { signal }),
   // Installs release tag, the one that update() offers; the server keeps
   // running the old version until restartUpdate().

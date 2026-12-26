@@ -102,7 +102,23 @@ func (s *Store) SetPassword(user, pass string) error {
 	if err != nil {
 		return fmt.Errorf("auth: hash password: %w", err)
 	}
-	rec := record{Username: user, Hash: string(hash)}
+	return s.saveLocked(record{Username: user, Hash: string(hash)})
+}
+
+// Rename changes the username and keeps the password.
+func (s *Store) Rename(user string) error {
+	if user == "" {
+		return errors.New("username must not be empty")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rec.Hash == "" {
+		return errors.New("auth: there is no account yet")
+	}
+	return s.saveLocked(record{Username: user, Hash: s.rec.Hash})
+}
+
+func (s *Store) saveLocked(rec record) error {
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return err

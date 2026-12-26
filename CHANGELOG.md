@@ -8,6 +8,9 @@ things.
 
 - **Charts of an app** no longer blink with "Loading…" every few seconds.
 - **New** is in the top right corner now, next to your account, on every page.
+- **Settings**, behind the gear in the top bar: light or dark theme, the charts and the task log, start at
+  login, your username and password, how long a login lasts, logging out other devices, consoles, and logs
+  for a bug report.
 
 ## [0.7.1] - 2026-12-26
 

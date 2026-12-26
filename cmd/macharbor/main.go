@@ -187,9 +187,13 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	}
 	settingsPath := filepath.Join(cfg.DataDir, "settings.json")
 	var tailscaleFlag *bool // nil: not given, so the setup's choice counts
+	consoleIdleFlag := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "allow-tailscale" {
+		switch f.Name {
+		case "allow-tailscale":
 			tailscaleFlag = allowTailscale
+		case "console-idle":
+			consoleIdleFlag = true
 		}
 	})
 	if !store.Configured() {
@@ -212,6 +216,11 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	if tailscaleFlag != nil {
 		tailscale.Store(*tailscaleFlag)
 	}
+	if m := settings.ConsoleIdleMinutes; !consoleIdleFlag && m > 0 {
+		*consoleIdle = time.Duration(m) * time.Minute
+	}
+	sessions := auth.NewSessions(time.Now)
+	sessions.SetTTL(settings.SessionTTL())
 	logins, err := consolelogin.Open(filepath.Join(cfg.DataDir, "console-logins.json"))
 	if err != nil {
 		fmt.Fprintln(errw, "Error: console logins:", err)
@@ -361,7 +370,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Host:          sampler,
 		Metrics:       metricStore,
 		Auth:          store,
-		Sessions:      auth.NewSessions(time.Now),
+		Sessions:      sessions,
 		Limiter:       auth.NewLimiter(time.Now),
 		CreateTimeout: 15 * time.Minute,
 		ActionTimeout: 2 * time.Minute,
@@ -377,6 +386,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Backups:       backups,
 		Tasks:         tasks,
 		FirstRun:      firstRun,
+		Settings:      newPanelSettings(settingsPath, args, managed, consoleIdleFlag),
 		Programs:      apps,
 		Server:        serverSetup,
 		Restart:       restarts,

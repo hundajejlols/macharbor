@@ -4,7 +4,7 @@
   import Menu from './Menu.svelte';
   import { live } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
-  import { link } from '../lib/router.svelte.js';
+  import { link, router } from '../lib/router.svelte.js';
   import { api } from '../lib/api.js';
   import { badgeShort, badgeText, createWatcher, isInstalled, isRunning, loadStatus, panelIsStale, requestUpdate, REFRESH_MS } from '../lib/update.js';
   import UpdateDialog from './UpdateDialog.svelte';
@@ -82,13 +82,15 @@
     <span class="reconnect" role="status" title="Reconnecting…"><span class="spinner" aria-hidden="true"></span><span class="reconnect-text">Reconnecting…</span></span>
   {/if}
   <span class="sp"></span>
-  <Menu class="btn btn-primary new">
+  <!-- One blue button per page: the settings have their own. -->
+  <Menu class="btn new {router.route.name === 'settings' ? '' : 'btn-primary'}">
     {#snippet button()}<Icon name="plus" size={14} /><span class="new-text">New</span>{/snippet}
     <a href="/new/container" use:link>Container</a>
     <a href="/new/compose" use:link>Compose project</a>
     <a href="/new/machine" use:link>Linux machine</a>
     <a href="/new/vm" use:link>Virtual machine</a>
   </Menu>
+  <a class="icon-btn gear" href="/settings" use:link aria-label="Settings" title="Settings" aria-current={router.route.name === 'settings' ? 'page' : undefined}><Icon name="gear" size={20} /></a>
   <Menu class="btn who" label="Account: {username}">
     {#snippet button()}<Icon name="user" /><span class="name">{username}</span>{/snippet}
     <button type="button" onclick={onlogout}>Log out</button>
@@ -104,6 +106,13 @@
     padding: 0 16px;
     background: var(--top-bg);
     border-bottom: 1px solid var(--top-border);
+  }
+  .gear {
+    flex: none;
+  }
+  .gear[aria-current] {
+    background: var(--selected);
+    color: var(--selected-text);
   }
   .brand {
     display: inline-flex;

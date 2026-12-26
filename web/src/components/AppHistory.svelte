@@ -3,9 +3,10 @@
   import ChartPicks from './ChartPicks.svelte';
   import MetricChart from './MetricChart.svelte';
   import { appSample } from '../lib/apps.js';
+  import { prefs } from '../lib/prefs.svelte.js';
 
   let { app } = $props();
-  let range = $state('hour');
+  let range = $state(prefs.range);
   let kind = $state('avg');
   const many = $derived(app.items.length > 1);
   const chart = $derived({ target: app.items.map((w) => w.id).join(), range, kind: many ? 'avg' : kind, sample: appSample(app), cadence: 30 }); // the server samples workloads every 30 s

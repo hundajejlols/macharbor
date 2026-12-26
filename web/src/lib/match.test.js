@@ -10,6 +10,9 @@ describe('match', () => {
     expect(match('/new/vm')).toEqual({ name: 'create-vm', params: {} });
     expect(match('/w/orbstack/container/abc')).toEqual({ name: 'detail', params: { id: 'orbstack/container/abc' } });
     expect(match('/w/a/b/c%20d')).toEqual({ name: 'detail', params: { id: 'a/b/c d' } });
+    expect(match('/settings')).toEqual({ name: 'settings', params: { section: '' } });
+    expect(match('/settings/account/')).toEqual({ name: 'settings', params: { section: 'account' } });
+    expect(match('/settings/a/b').name).toBe('not-found');
     expect(match('/nope')).toEqual({ name: 'not-found', params: {} });
     expect(match('/w/')).toEqual({ name: 'not-found', params: {} });
   });

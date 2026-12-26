@@ -301,7 +301,7 @@ func (s *server) relayConsole(r *http.Request, token string, conn *websocket.Con
 		}
 	}()
 
-	idle := time.NewTimer(s.opts.ConsoleIdle)
+	idle := time.NewTimer(s.consoleIdle())
 	defer idle.Stop()
 	check := time.NewTicker(s.opts.SessionCheck)
 	defer check.Stop()
@@ -313,7 +313,7 @@ loop:
 	for {
 		select {
 		case <-activity:
-			idle.Reset(s.opts.ConsoleIdle)
+			idle.Reset(s.consoleIdle())
 		case ev := <-events:
 			if ev.clientGone {
 				clientGone, reason = true, "Client disconnected"

@@ -1,8 +1,8 @@
-/* MacHarbor panel — design tokens and base styles. Light and dark themes
-   follow the system (prefers-color-scheme). */
+/* MacHarbor panel — design tokens and base styles. public/theme.js sets
+   data-theme: the choice in Settings, else what the device uses. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
@@ -76,53 +76,52 @@
   --chart-grid: #e6e9ed;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1115;
-    --surface: #161a20;
-    --box-head: #1c2129;
-    --box-head-border: #262c36;
-    --selected: #1b2843;
-    --selected-text: #a9c4ff;
-    --top-bg: #161a20;
-    --top-border: #262c36;
-    --input-border: #6b7380;
-    --surface-2: #1c2129;
-    --surface-hover: #1b2028;
-    --border: #262c36;
-    --border-strong: #363e4b;
-    --text: #e6e9ee;
-    --text-2: #b4bbc7;
-    --text-3: #949cab;
-    --accent: #6d9bff;
-    --accent-hover: #8aafff;
-    --link: #8aafff;
-    --accent-text: #0b1020;
-    --danger: #ff7b7b;
-    --danger-hover: #ff9a9a;
-    --danger-soft: #3a1a1c;
-    --warn: #f0c060;
-    --warn-soft: #2e2615;
-    --warn-border: #5a4718;
-    --success: #6fd49a;
-    --success-soft: #15291e;
-    --state-running: #3ecf7a;
-    --state-stopped: #79808d;
-    --state-warn: #f0b429;
-    --state-unknown: #5d6470;
-    --focus: #8aafff;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-lg: 0 16px 40px rgb(0 0 0 / 0.55);
-    --backdrop: rgb(0 0 0 / 0.6);
-    --bar-track: #2a3039;
-    --chart-cpu: #6d9bff;
-    --chart-mem: #f28a24;
-    --chart-total: #94a3b8;
-    --chart-rx: #38bdf8;
-    --chart-tx: #a78bfa;
-    --chart-disk: #4ade80;
-    --chart-grid: #262c36;
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --surface: #161a20;
+  --box-head: #1c2129;
+  --box-head-border: #262c36;
+  --selected: #1b2843;
+  --selected-text: #a9c4ff;
+  --top-bg: #161a20;
+  --top-border: #262c36;
+  --input-border: #6b7380;
+  --surface-2: #1c2129;
+  --surface-hover: #1b2028;
+  --border: #262c36;
+  --border-strong: #363e4b;
+  --text: #e6e9ee;
+  --text-2: #b4bbc7;
+  --text-3: #949cab;
+  --accent: #6d9bff;
+  --accent-hover: #8aafff;
+  --link: #8aafff;
+  --accent-text: #0b1020;
+  --danger: #ff7b7b;
+  --danger-hover: #ff9a9a;
+  --danger-soft: #3a1a1c;
+  --warn: #f0c060;
+  --warn-soft: #2e2615;
+  --warn-border: #5a4718;
+  --success: #6fd49a;
+  --success-soft: #15291e;
+  --state-running: #3ecf7a;
+  --state-stopped: #79808d;
+  --state-warn: #f0b429;
+  --state-unknown: #5d6470;
+  --focus: #8aafff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 40px rgb(0 0 0 / 0.55);
+  --backdrop: rgb(0 0 0 / 0.6);
+  --bar-track: #2a3039;
+  --chart-cpu: #6d9bff;
+  --chart-mem: #f28a24;
+  --chart-total: #94a3b8;
+  --chart-rx: #38bdf8;
+  --chart-tx: #a78bfa;
+  --chart-disk: #4ade80;
+  --chart-grid: #262c36;
 }
 
 *,
@@ -254,10 +253,8 @@ pre,
   color: #fff;
 }
 
-@media (prefers-color-scheme: dark) {
-  .btn-danger {
-    color: #1a0b0b;
-  }
+[data-theme='dark'] .btn-danger {
+  color: #1a0b0b;
 }
 
 .btn-danger:hover:not(:disabled) {

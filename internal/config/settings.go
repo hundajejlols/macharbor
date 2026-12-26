@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/hundajejlols/macharbor/internal/auth"
 )
@@ -19,6 +20,18 @@ type Settings struct {
 	SetupPending bool `json:"setupPending,omitempty"`
 	// OpenApps means that MacHarbor opens OrbStack and Tailscale at login.
 	OpenApps bool `json:"openApps,omitempty"`
+	// SessionHours is how long a login lasts after the last use; 0 is the default.
+	SessionHours int `json:"sessionHours,omitempty"`
+	// ConsoleIdleMinutes closes an unused console; 0 is the default.
+	ConsoleIdleMinutes int `json:"consoleIdleMinutes,omitempty"`
+}
+
+// SessionTTL is how long a login lasts after the last use.
+func (s Settings) SessionTTL() time.Duration {
+	if s.SessionHours <= 0 {
+		return auth.SessionTTL
+	}
+	return time.Duration(s.SessionHours) * time.Hour
 }
 
 // LoadSettings reads path; a missing file means the defaults.

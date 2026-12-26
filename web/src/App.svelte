@@ -24,6 +24,7 @@
   import Overview from './routes/Overview.svelte';
   import Project from './routes/Project.svelte';
   import Restart from './routes/Restart.svelte';
+  import Settings from './routes/Settings.svelte';
   import Setup from './routes/Setup.svelte';
 
   let phase = $state('loading'); // loading | setup | login | app | restart
@@ -141,6 +142,7 @@
     'create-vm': 'New virtual machine',
     detail: 'Details',
     project: 'App',
+    settings: 'Settings',
     'not-found': 'Not found',
   };
   $effect(() => {
@@ -236,6 +238,8 @@
           <CreateMachine />
         {:else if router.route.name === 'create-vm'}
           <CreateVM />
+        {:else if router.route.name === 'settings'}
+          <Settings section={router.route.params.section} {username} {version} onrename={(name) => (username = name)} />
         {:else}
           <main class="page">
             <div class="page-hd line"><h1>Page not found</h1></div>
