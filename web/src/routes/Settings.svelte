@@ -1,10 +1,13 @@
 <script>
   // The choices about MacHarbor itself. The address names the section; on a
   // phone /settings is the list of sections.
+  import Access from '../components/settings/Access.svelte';
   import About from '../components/settings/About.svelte';
   import Account from '../components/settings/Account.svelte';
   import Consoles from '../components/settings/Consoles.svelte';
   import General from '../components/settings/General.svelte';
+  import Remove from '../components/settings/Remove.svelte';
+  import Updates from '../components/settings/Updates.svelte';
   import Icon from '../components/Icon.svelte';
   import { link } from '../lib/router.svelte.js';
   import { SECTIONS, sectionOf } from '../lib/settings.js';
@@ -47,7 +50,10 @@
           {#if now.id === 'general'}<General {s} />
           {:else if now.id === 'account'}<Account {s} {username} {onrename} />
           {:else if now.id === 'consoles'}<Consoles {s} />
-          {:else}<About {s} {version} />{/if}
+          {:else if now.id === 'access'}<Access {s} />
+          {:else if now.id === 'updates'}<Updates {s} {version} />
+          {:else if now.id === 'about'}<About {s} {version} />
+          {:else}<Remove {s} />{/if}
         {/key}
         {#if now.id === 'general'}
           <p class="note">

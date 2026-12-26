@@ -135,6 +135,50 @@ func (r *Runner) Restart(ctx context.Context) error {
 	return nil
 }
 
+// Check asks GitHub for the latest release now.
+func (r *Runner) Check(ctx context.Context) error { return r.checker.Check(ctx) }
+
+// Previous is the version that Rollback puts back, "" when there is none.
+func (r *Runner) Previous(ctx context.Context) (string, error) {
+	if r.in.Exe == "" || r.checker.Method == "brew" {
+		return "", nil
+	}
+	v, err := r.in.Previous(ctx)
+	if errors.Is(err, ErrNoPrevious) {
+		return "", nil
+	}
+	return v, err
+}
+
+// Rollback puts back version want, the one the user agreed to, and restarts the
+// server into it soon. ctx only names the user.
+func (r *Runner) Rollback(ctx context.Context, want string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	if r.checker.Method == "brew" {
+		return ErrBrew
+	}
+	if r.running() {
+		return ErrBusy
+	}
+	task := r.Tasks.Begin(ctx, "update", "panel", want)
+	if err := r.in.Rollback(r.ctx, want); err != nil {
+		task.End(tasklog.StateFailed, strings.TrimPrefix(err.Error(), "update: "))
+		return err
+	}
+	r.task = task
+	r.state, r.err, r.offer = stateRestarting, "", Status{Latest: want}
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		r.restartSoon()
+	}()
+	return nil
+}
+
 // waiting returns nil when an installed update waits for the restart.
 func (r *Runner) waiting() error {
 	r.mu.Lock()

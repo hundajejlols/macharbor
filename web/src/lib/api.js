@@ -161,6 +161,12 @@ export const api = {
   changeAccount: (change) => request('POST', '/api/settings/account', change),
   logoutOthers: () => request('POST', '/api/settings/logout-others'),
   removeSavedLogin: (key, panelPassword) => request('DELETE', '/api/settings/console-logins', { key, panelPassword }),
+  movePanel: (port) => request('POST', '/api/settings/port', { port }),
+  newCertificate: () => request('POST', '/api/settings/certificate'),
+  checkUpdate: () => request('POST', '/api/settings/check-update'),
+  rollback: (version) => request('POST', '/api/settings/rollback', { version }),
+  setupAgain: () => request('POST', '/api/settings/setup'),
+  removePanel: () => request('POST', '/api/settings/remove'),
   update: ({ signal } = {}) => request('GET', '/api/update', undefined, { signal }),
   // Installs release tag, the one that update() offers; the server keeps
   // running the old version until restartUpdate().

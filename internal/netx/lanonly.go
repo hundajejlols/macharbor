@@ -99,7 +99,7 @@ func LANOnly(next http.Handler, local func() []netip.Prefix, allowTailscale func
 		}
 		msg := "Access is limited to the local network"
 		if ok && isTailscale(ip) {
-			msg = "Tailscale access is disabled. Start macharbor with --allow-tailscale."
+			msg = "Tailscale access is off. Turn it on in the settings of the panel, from your home network."
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)

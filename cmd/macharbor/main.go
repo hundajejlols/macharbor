@@ -187,13 +187,15 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	}
 	settingsPath := filepath.Join(cfg.DataDir, "settings.json")
 	var tailscaleFlag *bool // nil: not given, so the setup's choice counts
-	consoleIdleFlag := false
+	consoleIdleFlag, listenFlag := false, false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "allow-tailscale":
 			tailscaleFlag = allowTailscale
 		case "console-idle":
 			consoleIdleFlag = true
+		case "listen":
+			listenFlag = true
 		}
 	})
 	if !store.Configured() {
@@ -216,6 +218,9 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	if tailscaleFlag != nil {
 		tailscale.Store(*tailscaleFlag)
 	}
+	if !listenFlag && settings.Port > 0 {
+		cfg.Listen = portAddr(settings.Port)
+	}
 	if m := settings.ConsoleIdleMinutes; !consoleIdleFlag && m > 0 {
 		*consoleIdle = time.Duration(m) * time.Minute
 	}
@@ -232,11 +237,13 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		return 1
 	}
 
-	cert, mdns, err := serverCert(ctx, cfg.DataDir)
+	firstCert, mdns, err := serverCert(ctx, cfg.DataDir)
 	if err != nil {
 		fmt.Fprintln(errw, "Certificate error:", err)
 		return 1
 	}
+	var cert atomic.Pointer[tls.Certificate] // the settings can replace it
+	cert.Store(&firstCert)
 
 	addToolPaths(cfg.DataDir)
 	cfg.ResolveBins()
@@ -285,6 +292,10 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	// day. The runner installs it, and later restarts the server into it, only
 	// when the user asks.
 	updated := make(chan struct{}) // closed when the user asked for that restart
+	restart := sync.OnceFunc(func() { close(updated) })
+	var dailyCheck atomic.Bool
+	dailyCheck.Store(!settings.NoUpdateCheck)
+	var versions api.Versions
 	var checker *update.Checker
 	var updateSource api.UpdateSource
 	if !*noUpdateCheck {
@@ -292,37 +303,43 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 			Current: version,
 			Method:  update.InstallMethod(resolvedExe),
 			Path:    filepath.Join(cfg.DataDir, "update-check.json"),
+			Daily:   dailyCheck.Load,
 		}
 		updateCtx, stopUpdate := context.WithCancel(ctx)
-		runner := newUpdateRunner(updateCtx, checker, resolvedExe, func() { close(updated) })
+		runner := newUpdateRunner(updateCtx, checker, resolvedExe, restart)
 		runner.Tasks = tasks
 		defer func() { stopUpdate(); runner.Wait() }()
-		updateSource = runner
+		updateSource, versions = runner, runner
 	}
-	ln, err := net.Listen("tcp", cfg.Listen)
+	fallback := ""
+	if !listenFlag && settings.Port > 0 {
+		fallback = config.Default().Listen
+	}
+	ln, err := listen(cfg.Listen, fallback)
 	if err != nil {
 		fmt.Fprintln(errw, "Error:", err)
 		return 1
 	}
+	busy := func() string {
+		job := vmJobs.Current()
+		switch {
+		case apps.Installing():
+			return "Programs are still being installed. Wait until they are ready."
+		case serverSetup.NeedsPassword():
+			return "macOS still waits for your password, in a window on the Mac’s screen."
+		case backups.Running():
+			return "A backup or a restore is running. Wait until it ends."
+		case job != nil && job.EndedAt.IsZero():
+			return "A virtual machine is being created. Wait until it is ready."
+		case updateSource != nil && slices.Contains([]string{"downloading", "verifying", "installing", "restarting"}, updateSource.Status().State):
+			return "MacHarbor is being updated. Wait until it is ready."
+		}
+		return ""
+	}
 	restarts := newRestartTest(cfg.DataDir, managed, restartDeps{
 		orbStack: func(ctx context.Context) bool { return prov.Status(ctx).Available },
 		openApps: openAppsSetting(settingsPath).Get,
-		busy: func() string {
-			job := vmJobs.Current()
-			switch {
-			case apps.Installing():
-				return "Programs are still being installed. Wait until they are ready."
-			case serverSetup.NeedsPassword():
-				return "macOS still waits for your password, in a window on the Mac’s screen."
-			case backups.Running():
-				return "A backup or a restore is running. Wait until it ends."
-			case job != nil && job.EndedAt.IsZero():
-				return "A virtual machine is being created. Wait until it is ready."
-			case updateSource != nil && slices.Contains([]string{"downloading", "verifying", "installing", "restarting"}, updateSource.Status().State):
-				return "MacHarbor is being updated. Wait until it is ready."
-			}
-			return ""
-		},
+		busy:     busy,
 		url: func() string {
 			if list := panelURLs(ln.Addr().String(), mdns, interfaceIPs()); len(list) > 0 {
 				return list[0].URL
@@ -333,38 +350,56 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	})
 	defer restarts.Close()
 	handedOver := make(chan struct{}) // closed when the setup asked for the start at login
-	var firstRun *api.FirstRun
-	if settings.SetupPending {
-		firstRun = &api.FirstRun{
-			URLs:           func() []api.SetupURL { return panelURLs(ln.Addr().String(), mdns, interfaceIPs()) },
-			TailscaleFlag:  tailscaleFlag,
-			AllowTailscale: tailscale.Load,
-			Managed:        managed,
-			Autostart:      func() error { return writeAgent(args) },
-			Save: func(allow bool) error {
-				if err := config.UpdateSettings(settingsPath, func(s *config.Settings) { s.AllowTailscale, s.SetupPending = allow, false }); err != nil {
-					return err
-				}
-				if tailscaleFlag == nil {
-					tailscale.Store(allow)
-				}
-				return nil
-			},
-			HandOver: func() bool {
-				// The user may close the terminal now, also during an install.
-				signal.Ignore(syscall.SIGHUP)
-				waited := make(chan struct{})
-				go func() { defer close(waited); waitInstalls(ctx, apps, serverSetup); close(handedOver) }()
-				select {
-				case <-waited:
-					return true
-				case <-time.After(100 * time.Millisecond):
-					return false
-				}
-			},
-			Restart: restarts,
-		}
+	firstRun := &api.FirstRun{
+		Finished:       !settings.SetupPending,
+		URLs:           func() []api.SetupURL { return panelURLs(ln.Addr().String(), mdns, interfaceIPs()) },
+		TailscaleFlag:  tailscaleFlag,
+		AllowTailscale: tailscale.Load,
+		Managed:        managed,
+		Autostart:      func() error { return writeAgent(args) },
+		Save: func(allow bool) error {
+			if err := config.UpdateSettings(settingsPath, func(s *config.Settings) { s.AllowTailscale, s.SetupPending = allow, false }); err != nil {
+				return err
+			}
+			if tailscaleFlag == nil {
+				tailscale.Store(allow)
+			}
+			return nil
+		},
+		HandOver: func() bool {
+			// The user may close the terminal now, also during an install.
+			signal.Ignore(syscall.SIGHUP)
+			waited := make(chan struct{})
+			go func() { defer close(waited); waitInstalls(ctx, apps, serverSetup); close(handedOver) }()
+			select {
+			case <-waited:
+				return true
+			case <-time.After(100 * time.Millisecond):
+				return false
+			}
+		},
+		Restart: restarts,
 	}
+	removed := make(chan struct{}) // closed when the user removed MacHarbor
+	panel := newPanelSettings(settingsPath, args, managed, consoleIdleFlag)
+	panel.Program, panel.DataDir = resolvedExe, cfg.DataDir
+	panel.Access = func() api.Access {
+		return api.Access{URLs: panelURLs(ln.Addr().String(), mdns, interfaceIPs()), Port: ln.Addr().(*net.TCPAddr).Port, CertExpires: cert.Load().Leaf.NotAfter}
+	}
+	panel.PortFlag, panel.CheckPort = listenFlag, checkPort
+	panel.TailscaleFlag, panel.AllowTailscale, panel.SetTailscale = tailscaleFlag != nil, tailscale.Load, tailscale.Store
+	panel.NewCertificate = func() error {
+		c, err := newServerCert(cfg.DataDir, mdns)
+		if err == nil {
+			cert.Store(&c)
+		}
+		return err
+	}
+	panel.Versions, panel.DailyCheck, panel.SetDailyCheck = versions, dailyCheck.Load, dailyCheck.Store
+	panel.Busy = busy
+	panel.Restart = func() { time.AfterFunc(answerDelay, restart) }
+	stop := sync.OnceFunc(func() { close(removed) })
+	panel.Stop = func() { time.AfterFunc(answerDelay, stop) }
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
 		Version:       version,
 		Host:          sampler,
@@ -386,7 +421,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Backups:       backups,
 		Tasks:         tasks,
 		FirstRun:      firstRun,
-		Settings:      newPanelSettings(settingsPath, args, managed, consoleIdleFlag),
+		Settings:      panel,
 		Programs:      apps,
 		Server:        serverSetup,
 		Restart:       restarts,
@@ -398,7 +433,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Addr:              cfg.Listen,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 		Handler:           handler,
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert.Load(), nil }},
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -479,10 +514,12 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		fmt.Fprintln(errw, "Server error:", err)
 		return 1
 	case <-updated:
-		slog.Info("restarting to finish the update")
+		slog.Info("restarting")
 		exitCode = exitUpdateRestart
 	case <-handedOver:
 		exitCode = exitHandOver
+	case <-removed: // exit code 0: launchd does not start it again
+		slog.Info("MacHarbor was removed in the panel")
 	case <-ctx.Done():
 	}
 	// Cancelling the base context ends long-lived requests (SSE streams of
@@ -524,6 +561,8 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 
 const (
 	shutdownTimeout = 10 * time.Second
+	// answerDelay lets the browser get its answer before the server ends.
+	answerDelay = 500 * time.Millisecond
 	// launchd kills a job 20 seconds after it asked it to stop.
 	backupCloseTimeout = 8 * time.Second
 	minConsoleIdle     = 30 * time.Second
@@ -563,6 +602,12 @@ func serverCert(ctx context.Context, dataDir string) (tls.Certificate, string, e
 	})
 	cert, err := netx.LoadOrCreateCert(filepath.Join(dataDir, "tls"), netx.CertHosts(mdns, hostname, interfaceIPs()))
 	return cert, mdns, err
+}
+
+// newServerCert replaces the certificate of this Mac.
+func newServerCert(dataDir, mdns string) (tls.Certificate, error) {
+	hostname, _ := os.Hostname()
+	return netx.NewCert(filepath.Join(dataDir, "tls"), netx.CertHosts(mdns, hostname, interfaceIPs()))
 }
 
 // displayHost is the host shown in the startup URL: the mDNS name, or

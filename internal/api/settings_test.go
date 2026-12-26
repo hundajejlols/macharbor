@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/config"
 	"github.com/hundajejlols/macharbor/internal/consolelogin"
 	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/update"
 )
 
 type agentFake struct {
@@ -204,4 +208,183 @@ func TestSettingsNotAvailable(t *testing.T) {
 	if rec := s.do("GET", "/api/settings", ""); rec.Code != 503 {
 		t.Fatal(rec.Code)
 	}
+}
+
+// accessEnv logs what the settings ask the server to do.
+func accessEnv(t *testing.T, mod func(*PanelSettings, *Options)) (*settingsEnv, *[]string) {
+	t.Helper()
+	var log []string
+	add := func(s string) { log = append(log, s) }
+	allow, daily := true, true
+	e := &settingsEnv{path: filepath.Join(t.TempDir(), "settings.json"), agent: &agentFake{state: autostart.On}, logins: consolelogin.NewMemory()}
+	p := &PanelSettings{
+		Load:      func() (config.Settings, error) { return config.LoadSettings(e.path) },
+		Update:    func(f func(*config.Settings)) error { return config.UpdateSettings(e.path, f) },
+		Autostart: e.agent,
+		Access: func() Access {
+			return Access{URLs: []SetupURL{{URL: "https://Mac.local:8443"}}, Port: 8443, CertExpires: e.clock.t}
+		},
+		AllowTailscale: func() bool { return allow },
+		SetTailscale:   func(on bool) { allow = on; add("tailscale") },
+		DailyCheck:     func() bool { return daily },
+		SetDailyCheck:  func(on bool) { daily = on },
+		CheckPort: func(port int) error {
+			if port == 5000 {
+				return errors.New("Port 5000 is used by another program on this Mac.")
+			}
+			return nil
+		},
+		NewCertificate: func() error { add("certificate"); return nil },
+		Busy:           func() string { return "" },
+		Restart:        func() { add("restart") },
+		Stop:           func() { add("stop") },
+		Versions:       &versionsFake{log: &log},
+	}
+	e.tsrv = newTestServerOpts(t, engine.NewRegistry(&fake{}), func(o *Options) {
+		o.Settings, o.ConsoleLogins = p, e.logins
+		if mod != nil {
+			mod(p, o)
+		}
+	})
+	return e, &log
+}
+
+type versionsFake struct {
+	log *[]string
+	err error
+}
+
+func (v *versionsFake) Check(context.Context) error              { return v.err }
+func (v *versionsFake) Previous(context.Context) (string, error) { return "v1.2.2", nil }
+func (v *versionsFake) Rollback(_ context.Context, want string) error {
+	*v.log = append(*v.log, "rollback "+want)
+	return v.err
+}
+
+func wantLog(t *testing.T, log *[]string, want ...string) {
+	t.Helper()
+	if !slices.Equal(*log, want) {
+		t.Fatalf("log %q, want %q", *log, want)
+	}
+	*log = nil
+}
+
+func TestSettingsAccessView(t *testing.T) {
+	e, _ := accessEnv(t, nil)
+	v := e.get()
+	if v.Port != 8443 || v.PortFlag || !v.AllowTailscale || v.TailscaleFlag || v.ViaTailscale || len(v.URLs) != 1 || v.UpdateCheck == nil || !*v.UpdateCheck || v.Previous != "v1.2.2" {
+		t.Fatalf("%+v", v)
+	}
+	e, _ = accessEnv(t, func(p *PanelSettings, _ *Options) { p.Versions = nil })
+	if v := e.get(); v.UpdateCheck != nil || v.Previous != "" {
+		t.Fatalf("%+v", v)
+	}
+	e.want(409, "POST", "/api/settings/check-update", "", "--no-update-check")
+	e.want(409, "PUT", "/api/settings", `{"updateCheck":true}`, "--no-update-check")
+}
+
+func TestSettingsTailscale(t *testing.T) {
+	e, log := accessEnv(t, nil)
+	e.want(204, "PUT", "/api/settings", `{"allowTailscale":false}`, "")
+	wantLog(t, log, "tailscale")
+	if s, _ := config.LoadSettings(e.path); s.AllowTailscale || e.get().AllowTailscale {
+		t.Fatal("still allowed")
+	}
+	// Whoever turns it off over Tailscale is out, also with an open page.
+	req := httptest.NewRequest("PUT", "/api/settings", strings.NewReader(`{"allowTailscale":false}`))
+	req.RemoteAddr = "100.64.0.7:1234"
+	req.AddCookie(e.cookie)
+	req.Header.Set("X-CSRF-Token", e.csrf)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != 204 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	e.want(401, "GET", "/api/settings", "", "")
+
+	e, _ = accessEnv(t, func(p *PanelSettings, _ *Options) { p.TailscaleFlag = true })
+	e.want(409, "PUT", "/api/settings", `{"allowTailscale":false}`, "--allow-tailscale")
+}
+
+func TestSettingsDailyCheck(t *testing.T) {
+	e, _ := accessEnv(t, nil)
+	e.want(204, "PUT", "/api/settings", `{"updateCheck":false}`, "")
+	if s, _ := config.LoadSettings(e.path); !s.NoUpdateCheck || *e.get().UpdateCheck {
+		t.Fatal("still on")
+	}
+}
+
+func TestSettingsPort(t *testing.T) {
+	e, log := accessEnv(t, nil)
+	for _, port := range []string{"80", "70000", "8443", "5000", "6667"} { // 6667: browsers refuse it
+		e.want(400, "POST", "/api/settings/port", `{"port":`+port+`}`, "")
+	}
+	wantLog(t, log)
+	e.want(202, "POST", "/api/settings/port", `{"port":9443}`, "")
+	wantLog(t, log, "restart")
+	if s, _ := config.LoadSettings(e.path); s.Port != 9443 {
+		t.Fatalf("%+v", s)
+	}
+	e, log = accessEnv(t, func(p *PanelSettings, _ *Options) { p.PortFlag = true })
+	e.want(409, "POST", "/api/settings/port", `{"port":9443}`, "--listen")
+	wantLog(t, log)
+}
+
+func TestSettingsWaitForRunningWork(t *testing.T) {
+	e, log := accessEnv(t, func(p *PanelSettings, _ *Options) { p.Busy = func() string { return "A backup is running." } })
+	e.want(409, "POST", "/api/settings/port", `{"port":9443}`, "backup")
+	e.want(409, "POST", "/api/settings/rollback", `{"version":"v1.2.2"}`, "backup")
+	e.want(409, "POST", "/api/settings/remove", "", "backup")
+	wantLog(t, log)
+	if s, _ := config.LoadSettings(e.path); s.Port != 0 || e.agent.state != autostart.On {
+		t.Fatal("changed all the same")
+	}
+}
+
+func TestSettingsCertificateAndRollback(t *testing.T) {
+	e, log := accessEnv(t, nil)
+	rec := e.do("POST", "/api/settings/certificate", "")
+	if rec.Code != 204 || rec.Header().Get("Connection") != "close" { // the next connection shows the new one
+		t.Fatal(rec.Code, rec.Header())
+	}
+	e.want(202, "POST", "/api/settings/rollback", `{"version":"v1.2.2"}`, "")
+	wantLog(t, log, "certificate", "rollback v1.2.2")
+}
+
+func TestSettingsCheckUpdate(t *testing.T) {
+	e, _ := accessEnv(t, nil)
+	e.want(204, "POST", "/api/settings/check-update", "", "")
+	e, _ = accessEnv(t, func(p *PanelSettings, _ *Options) { p.Versions = &versionsFake{err: errors.New("dns: no answer")} })
+	e.want(502, "POST", "/api/settings/check-update", "", "Could not reach GitHub")
+	e, _ = accessEnv(t, func(p *PanelSettings, _ *Options) { p.Versions = &versionsFake{err: update.ErrLocalBuild} })
+	e.want(409, "POST", "/api/settings/check-update", "", "local build")
+}
+
+func TestSettingsSetupAgain(t *testing.T) {
+	f := &FirstRun{Finished: true, URLs: func() []SetupURL { return nil }, AllowTailscale: func() bool { return false }}
+	e, _ := accessEnv(t, func(_ *PanelSettings, o *Options) { o.FirstRun = f })
+	if pending(t, e.tsrv) {
+		t.Fatal("pending before")
+	}
+	e.want(204, "POST", "/api/settings/setup", "", "")
+	if s, _ := config.LoadSettings(e.path); !s.SetupPending || !pending(t, e.tsrv) {
+		t.Fatal("not open again")
+	}
+}
+
+func TestSettingsRemove(t *testing.T) {
+	e, log := accessEnv(t, nil)
+	e.want(202, "POST", "/api/settings/remove", "", "")
+	wantLog(t, log, "stop")
+	if e.agent.state != autostart.Off {
+		t.Fatal("it still starts at login")
+	}
+	e, log = accessEnv(t, nil)
+	e.agent.err = errors.New("disk")
+	e.want(500, "POST", "/api/settings/remove", "", "")
+	wantLog(t, log)
+	// The file of another copy stays, this one still ends.
+	e.agent.err = autostart.ErrOtherCopy
+	e.want(202, "POST", "/api/settings/remove", "", "")
+	wantLog(t, log, "stop")
 }

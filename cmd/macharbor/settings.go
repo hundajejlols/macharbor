@@ -1,6 +1,13 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"strconv"
+	"syscall"
+
 	"github.com/hundajejlols/macharbor/internal/api"
 	"github.com/hundajejlols/macharbor/internal/autostart"
 	"github.com/hundajejlols/macharbor/internal/config"
@@ -56,4 +63,37 @@ func newPanelSettings(path string, args []string, managed, consoleIdleFlag bool)
 		}
 	}
 	return p
+}
+
+// panelHost is "" for all addresses of this Mac; tests stay on 127.0.0.1.
+var panelHost = ""
+
+func portAddr(port int) string { return net.JoinHostPort(panelHost, strconv.Itoa(port)) }
+
+// listen opens addr. When it cannot be used, it opens fallback, if there is
+// one: without the panel nobody could choose another port.
+func listen(addr, fallback string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err == nil || fallback == "" || fallback == addr {
+		return ln, err
+	}
+	slog.Warn("the port from the settings cannot be used", "err", err, "instead", fallback)
+	return net.Listen("tcp", fallback)
+}
+
+// checkPort says why the panel cannot move to port.
+func checkPort(port int) error {
+	used := fmt.Errorf("Port %d is used by another program on this Mac. Pick another number.", port)
+	// A program that listens on one address only does not stop net.Listen.
+	if answers(strconv.Itoa(port)) {
+		return used
+	}
+	ln, err := net.Listen("tcp", portAddr(port))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return used
+	}
+	if err != nil {
+		return fmt.Errorf("Port %d cannot be used: %w", port, err)
+	}
+	return ln.Close()
 }

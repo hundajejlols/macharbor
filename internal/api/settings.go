@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,8 @@ import (
 	"github.com/hundajejlols/macharbor/internal/auth"
 	"github.com/hundajejlols/macharbor/internal/autostart"
 	"github.com/hundajejlols/macharbor/internal/config"
+	"github.com/hundajejlols/macharbor/internal/netx"
+	"github.com/hundajejlols/macharbor/internal/update"
 )
 
 // PanelSettings is what the page Settings needs from outside of this package:
@@ -28,6 +31,42 @@ type PanelSettings struct {
 	ConsoleIdleFlag bool
 	Autostart       Autostart
 	LogPath         string // the log of the server, "" when it goes to a terminal
+
+	// Program and DataDir are what Remove leaves on the Mac.
+	Program, DataDir string
+
+	Access   func() Access
+	PortFlag bool // --listen was given
+	// AllowTailscale is what counts at the moment, SetTailscale changes it
+	// while the server runs. TailscaleFlag: --allow-tailscale was given.
+	AllowTailscale func() bool
+	SetTailscale   func(bool)
+	TailscaleFlag  bool
+	CheckPort      func(port int) error // says why the port cannot be used
+	NewCertificate func() error         // new connections get it at once
+
+	// Versions is nil with --no-update-check.
+	Versions      Versions
+	DailyCheck    func() bool
+	SetDailyCheck func(bool)
+
+	Busy    func() string // why MacHarbor must not restart now, or ""
+	Restart func()        // soon, after the answer
+	Stop    func()        // for good, soon
+}
+
+// Access is how the panel is reached.
+type Access struct {
+	URLs        []SetupURL
+	Port        int
+	CertExpires time.Time
+}
+
+// Versions checks for releases and goes back to the one before (update.Runner).
+type Versions interface {
+	Check(ctx context.Context) error
+	Previous(ctx context.Context) (string, error)
+	Rollback(ctx context.Context, want string) error
 }
 
 // Autostart is the start of MacHarbor at login.
@@ -59,6 +98,20 @@ type settingsView struct {
 	ConsoleIdleFlag    bool         `json:"consoleIdleFlag"`
 	ConsoleLogins      []savedLogin `json:"consoleLogins"`
 	HasLog             bool         `json:"hasLog"`
+
+	URLs           []SetupURL `json:"urls"`
+	Port           int        `json:"port"`
+	PortFlag       bool       `json:"portFlag"`
+	CertExpires    time.Time  `json:"certExpires"`
+	AllowTailscale bool       `json:"allowTailscale"`
+	TailscaleFlag  bool       `json:"tailscaleFlag"`
+	ViaTailscale   bool       `json:"viaTailscale"`
+
+	UpdateCheck *bool  `json:"updateCheck"` // null: turned off by the flag
+	Previous    string `json:"previous"`
+
+	Program string `json:"program"`
+	DataDir string `json:"dataDir"`
 }
 
 func (s *server) settingsRoutes(mux *http.ServeMux) {
@@ -78,6 +131,12 @@ func (s *server) settingsRoutes(mux *http.ServeMux) {
 	handle("DELETE /api/settings/console-logins", s.handleSavedLoginRemove)
 	handle("GET /api/settings/export", s.handleSettingsExport)
 	handle("GET /api/settings/log", s.handleSettingsLog)
+	handle("POST /api/settings/port", s.handleSettingsPort)
+	handle("POST /api/settings/certificate", s.handleSettingsCertificate)
+	handle("POST /api/settings/check-update", s.handleCheckUpdate)
+	handle("POST /api/settings/rollback", s.handleRollback)
+	handle("POST /api/settings/setup", s.handleSetupAgain)
+	handle("POST /api/settings/remove", s.handleRemovePanel)
 }
 
 func (s *server) consoleIdle() time.Duration { return time.Duration(s.idle.Load()) }
@@ -106,6 +165,19 @@ func (s *server) handleSettings(p *PanelSettings, w http.ResponseWriter, r *http
 		kind, name, _ := strings.Cut(key, ":")
 		v.ConsoleLogins = append(v.ConsoleLogins, savedLogin{Key: key, Kind: kind, Name: name, User: e.User})
 	}
+	if p.Access != nil {
+		a := p.Access()
+		v.URLs, v.Port, v.PortFlag, v.CertExpires = a.URLs, a.Port, p.PortFlag, a.CertExpires
+		v.AllowTailscale, v.TailscaleFlag, v.ViaTailscale = p.AllowTailscale(), p.TailscaleFlag, netx.IsTailscalePeer(r.RemoteAddr)
+	}
+	if p.Versions != nil {
+		daily := p.DailyCheck()
+		v.UpdateCheck = &daily
+		if v.Previous, err = p.Versions.Previous(r.Context()); err != nil && r.Context().Err() == nil {
+			slog.Warn("read the previous version", "err", err)
+		}
+	}
+	v.Program, v.DataDir = p.Program, p.DataDir
 	slices.SortFunc(v.ConsoleLogins, func(a, b savedLogin) int { return strings.Compare(a.Name+"\x00"+a.Key, b.Name+"\x00"+b.Key) })
 	writeJSON(w, http.StatusOK, v)
 }
@@ -116,6 +188,8 @@ func (s *server) handleSettingsChange(p *PanelSettings, w http.ResponseWriter, r
 		SessionHours       *int  `json:"sessionHours"`
 		ConsoleIdleMinutes *int  `json:"consoleIdleMinutes"`
 		Autostart          *bool `json:"autostart"`
+		AllowTailscale     *bool `json:"allowTailscale"`
+		UpdateCheck        *bool `json:"updateCheck"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
@@ -134,6 +208,14 @@ func (s *server) handleSettingsChange(p *PanelSettings, w http.ResponseWriter, r
 			return
 		}
 	}
+	if req.AllowTailscale != nil && p.TailscaleFlag {
+		writeErrMsg(w, http.StatusConflict, "MacHarbor was started with --allow-tailscale, which sets this")
+		return
+	}
+	if req.UpdateCheck != nil && p.Versions == nil {
+		noVersions(w)
+		return
+	}
 	if on := req.Autostart; on != nil {
 		change := p.Autostart.Off
 		if *on {
@@ -148,13 +230,19 @@ func (s *server) handleSettingsChange(p *PanelSettings, w http.ResponseWriter, r
 			return
 		}
 	}
-	if req.SessionHours != nil || req.ConsoleIdleMinutes != nil {
+	if req.SessionHours != nil || req.ConsoleIdleMinutes != nil || req.AllowTailscale != nil || req.UpdateCheck != nil {
 		err := p.Update(func(c *config.Settings) {
 			if req.SessionHours != nil {
 				c.SessionHours = *req.SessionHours
 			}
 			if req.ConsoleIdleMinutes != nil {
 				c.ConsoleIdleMinutes = *req.ConsoleIdleMinutes
+			}
+			if req.AllowTailscale != nil {
+				c.AllowTailscale = *req.AllowTailscale
+			}
+			if req.UpdateCheck != nil {
+				c.NoUpdateCheck = !*req.UpdateCheck
 			}
 		})
 		if err != nil {
@@ -167,6 +255,16 @@ func (s *server) handleSettingsChange(p *PanelSettings, w http.ResponseWriter, r
 	}
 	if req.ConsoleIdleMinutes != nil {
 		s.idle.Store(int64(time.Duration(*req.ConsoleIdleMinutes) * time.Minute))
+	}
+	if req.UpdateCheck != nil {
+		p.SetDailyCheck(*req.UpdateCheck)
+	}
+	if on := req.AllowTailscale; on != nil {
+		p.SetTailscale(*on)
+		if !*on && netx.IsTailscalePeer(r.RemoteAddr) {
+			// Ends the live data and the consoles of this page too.
+			s.opts.Sessions.Delete(current(r).token)
+		}
 	}
 	slog.Info("settings changed", "user", current(r).session.Username, "remote", clientIP(r))
 	w.WriteHeader(http.StatusNoContent)
@@ -313,4 +411,142 @@ func tailFile(path string, limit int64) ([]byte, error) {
 		_, raw, _ = bytes.Cut(raw, []byte("\n"))
 	}
 	return raw, err
+}
+
+func noVersions(w http.ResponseWriter) {
+	writeErrMsg(w, http.StatusConflict, "MacHarbor was started with --no-update-check, so it does not look for updates")
+}
+
+// busy refuses a restart while something runs that it would break.
+func busy(p *PanelSettings, w http.ResponseWriter) bool {
+	why := p.Busy()
+	if why != "" {
+		writeErrMsg(w, http.StatusConflict, why)
+	}
+	return why != ""
+}
+
+// refusedPorts are ports from 1024 up that browsers do not open.
+var refusedPorts = []int{1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080}
+
+func (s *server) handleSettingsPort(p *PanelSettings, w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Port int `json:"port"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if p.PortFlag {
+		writeErrMsg(w, http.StatusConflict, "MacHarbor was started with --listen, which sets the port")
+		return
+	}
+	bad := func(text string) { writeErrMsg(w, http.StatusBadRequest, text) }
+	switch {
+	case req.Port < 1024 || req.Port > 65535:
+		bad("Use a number from 1024 to 65535.")
+		return
+	case req.Port == p.Access().Port:
+		bad("The panel already uses this port.")
+		return
+	case slices.Contains(refusedPorts, req.Port):
+		bad(fmt.Sprintf("Browsers do not open port %d. Pick another number.", req.Port))
+		return
+	}
+	if busy(p, w) {
+		return
+	}
+	if err := p.CheckPort(req.Port); err != nil {
+		bad(err.Error())
+		return
+	}
+	if err := p.Update(func(c *config.Settings) { c.Port = req.Port }); err != nil {
+		writeError(w, err)
+		return
+	}
+	slog.Info("port changed", "user", current(r).session.Username, "remote", clientIP(r), "port", req.Port)
+	w.WriteHeader(http.StatusAccepted)
+	p.Restart()
+}
+
+func (s *server) handleSettingsCertificate(p *PanelSettings, w http.ResponseWriter, r *http.Request) {
+	if err := p.NewCertificate(); err != nil {
+		slog.Error("make a certificate", "err", err)
+		writeErrMsg(w, http.StatusInternalServerError, "Could not make a certificate: "+err.Error())
+		return
+	}
+	slog.Info("new certificate", "user", current(r).session.Username, "remote", clientIP(r))
+	w.Header().Set("Connection", "close") // the next connection shows the new one
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) handleCheckUpdate(p *PanelSettings, w http.ResponseWriter, r *http.Request) {
+	if p.Versions == nil {
+		noVersions(w)
+		return
+	}
+	switch err := p.Versions.Check(r.Context()); {
+	case errors.Is(err, update.ErrLocalBuild):
+		writeErrMsg(w, http.StatusConflict, "This is a local build, not a release, so there is nothing to compare it with.")
+	case err != nil:
+		slog.Warn("check for updates", "err", err)
+		writeErrMsg(w, http.StatusBadGateway, "Could not reach GitHub, so we do not know if there is a newer version. Check the Mac’s internet connection and try again.")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *server) handleRollback(p *PanelSettings, w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if p.Versions == nil {
+		noVersions(w)
+		return
+	}
+	if busy(p, w) {
+		return
+	}
+	switch err := p.Versions.Rollback(r.Context(), req.Version); {
+	case errors.Is(err, update.ErrExeChanged), errors.Is(err, update.ErrNoPrevious):
+		writeErrMsg(w, http.StatusConflict, "The versions on this Mac have changed. Reload the page.")
+		return
+	case err != nil:
+		writeUpdateError(w, err)
+		return
+	}
+	slog.Info("went back a version", "user", current(r).session.Username, "remote", clientIP(r), "to", req.Version)
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleSetupAgain opens the steps after the account; the account stays.
+func (s *server) handleSetupAgain(p *PanelSettings, w http.ResponseWriter, _ *http.Request) {
+	if s.opts.FirstRun == nil {
+		writeErrMsg(w, http.StatusServiceUnavailable, "The setup is not available")
+		return
+	}
+	if err := p.Update(func(c *config.Settings) { c.SetupPending = true }); err != nil {
+		writeError(w, err)
+		return
+	}
+	s.opts.FirstRun.Reopen()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRemovePanel takes MacHarbor out of the login and ends it. The binary and the
+// data stay: Compose files and disks of virtual machines are among them.
+func (s *server) handleRemovePanel(p *PanelSettings, w http.ResponseWriter, r *http.Request) {
+	if busy(p, w) {
+		return
+	}
+	if err := p.Autostart.Off(); err != nil && !errors.Is(err, autostart.ErrOtherCopy) {
+		slog.Error("remove the start at login", "err", err)
+		writeErrMsg(w, http.StatusInternalServerError, "Could not remove the start at login: "+err.Error())
+		return
+	}
+	slog.Info("removed from this Mac", "user", current(r).session.Username, "remote", clientIP(r))
+	w.WriteHeader(http.StatusAccepted)
+	p.Stop()
 }

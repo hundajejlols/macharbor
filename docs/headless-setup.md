@@ -85,10 +85,10 @@ MacHarbor, OrbStack, Tailscale, SSH and Screen Sharing.
 
 | `serve` flag | Default | Meaning |
 | --- | --- | --- |
-| `--listen` | `:8443` | Address and port to listen on. |
+| `--listen` | Port chosen in **Settings** (else `:8443`) | Address and port to listen on. |
 | `--data-dir` | `~/Library/Application Support/MacHarbor` | Password hash, TLS certificate, metric history, console logins, and settings. |
-| `--allow-tailscale` | Setup choice (else off) | Also accept connections from your Tailscale network. `--allow-tailscale=false` forces it off. |
-| `--console-idle` | `15m` | Close a console after this long without input or output (minimum `30s`). |
+| `--allow-tailscale` | Choice in the setup or **Settings** (else off) | Also accept connections from your Tailscale network. `--allow-tailscale=false` forces it off. |
+| `--console-idle` | Choice in **Settings** (else `15m`) | Close a console after this long without input or output (minimum `30s`). |
 | `--no-update-check` | off | Do not check GitHub once a day for newer releases. |
 
 Other commands:

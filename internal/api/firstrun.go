@@ -34,8 +34,17 @@ type FirstRun struct {
 	HandOver func() (now bool)
 	Restart  RestartPlan
 
-	mu   sync.Mutex
-	done bool
+	// Finished means that there is nothing to do; Reopen changes that.
+	Finished bool
+
+	mu sync.Mutex
+}
+
+// Reopen shows the steps after the account again.
+func (f *FirstRun) Reopen() {
+	f.mu.Lock()
+	f.Finished = false
+	f.mu.Unlock()
 }
 
 // RestartPlan is the restart test at the end of the setup. What was prepared
@@ -52,7 +61,7 @@ func (f *FirstRun) pending() bool {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return !f.done
+	return !f.Finished
 }
 
 func (s *server) firstRunRoutes(mux *http.ServeMux) {
@@ -99,7 +108,7 @@ func (s *server) handleFinishFirstRun(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.done { // another tab was faster
+	if f.Finished { // another tab was faster
 		noFirstRun(w)
 		return
 	}
@@ -135,7 +144,7 @@ func (s *server) handleFinishFirstRun(w http.ResponseWriter, r *http.Request) {
 		fail("save the settings", err)
 		return
 	}
-	f.done = true
+	f.Finished = true
 	if req.Restart && f.Managed {
 		f.Restart.Send()
 	}

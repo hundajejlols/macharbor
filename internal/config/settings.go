@@ -24,6 +24,10 @@ type Settings struct {
 	SessionHours int `json:"sessionHours,omitempty"`
 	// ConsoleIdleMinutes closes an unused console; 0 is the default.
 	ConsoleIdleMinutes int `json:"consoleIdleMinutes,omitempty"`
+	// NoUpdateCheck turns off the daily question to GitHub.
+	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
+	// Port is where the panel listens; 0 is the default.
+	Port int `json:"port,omitempty"`
 }
 
 // SessionTTL is how long a login lasts after the last use.

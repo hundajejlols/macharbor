@@ -5,7 +5,7 @@
   import { live } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
   import { link, router } from '../lib/router.svelte.js';
-  import { api } from '../lib/api.js';
+  import { api, events } from '../lib/api.js';
   import { badgeShort, badgeText, createWatcher, isInstalled, isRunning, loadStatus, panelIsStale, requestUpdate, REFRESH_MS } from '../lib/update.js';
   import UpdateDialog from './UpdateDialog.svelte';
 
@@ -45,7 +45,13 @@
     const load = () => loadStatus(api).then(setUpdateStatus).catch(() => {});
     load();
     const timer = setInterval(load, REFRESH_MS);
+    // The page Settings has asked GitHub, or wants the dialog.
+    const show = () => (updateOpen = true);
+    events.addEventListener('update-checked', load);
+    events.addEventListener('update-show', show);
     return () => {
+      events.removeEventListener('update-checked', load);
+      events.removeEventListener('update-show', show);
       clearInterval(timer);
       watcher.stop();
     };
@@ -200,6 +206,10 @@
   }
   /* Phones: one row, also with the update button. */
   @media (max-width: 480px) {
+    .top {
+      gap: 4px;
+      padding: 0 8px;
+    }
     .long {
       display: none;
     }

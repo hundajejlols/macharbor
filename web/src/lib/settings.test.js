@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { idleOptions, passwordError, sectionOf, SECTIONS } from './settings.js';
+import { idleOptions, newAddress, passwordError, portError, releaseURL, sectionOf, SECTIONS } from './settings.js';
 
 it('sectionOf knows the sections only', () => {
   expect(sectionOf('account').id).toBe('account');
@@ -19,4 +19,19 @@ it('idleOptions shows a value that the flag sets', () => {
   expect(idleOptions(15).map((o) => o.label)).toEqual(['5 minutes', '15 minutes', '1 hour']);
   expect(idleOptions(0.5).at(-1)).toEqual({ value: 0.5, label: '30 seconds' });
   expect(idleOptions(120).at(-1)).toEqual({ value: 120, label: '120 minutes' });
+});
+
+it('portError wants a number that a panel can use', () => {
+  expect(portError('9443')).toBe('');
+  for (const bad of ['', 'abc', '80', '70000', '84.5']) expect(portError(bad)).toMatch(/1024 to 65535/);
+});
+
+it('newAddress keeps the host that the browser uses', () => {
+  expect(newAddress({ hostname: 'Mac.local' }, 9443)).toBe('https://Mac.local:9443');
+  expect(newAddress({ hostname: '[::1]' }, 9443)).toBe('https://[::1]:9443');
+});
+
+it('releaseURL names a release, else all of them', () => {
+  expect(releaseURL('v0.7.1')).toMatch(/releases\/tag\/v0\.7\.1$/);
+  expect(releaseURL('v0.7.1-2-gabc1234')).toMatch(/releases$/);
 });

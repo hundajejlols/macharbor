@@ -50,7 +50,7 @@ func TestLANOnly(t *testing.T) {
 		if want == 403 {
 			wantBody := `{"error":"Access is limited to the local network"}` + "\n"
 			if strings.HasPrefix(addr, "100.64.") || strings.HasPrefix(addr, "[fd7a:") {
-				wantBody = `{"error":"Tailscale access is disabled. Start macharbor with --allow-tailscale."}` + "\n"
+				wantBody = `{"error":"Tailscale access is off. Turn it on in the settings of the panel, from your home network."}` + "\n"
 			}
 			if rec.Body.String() != wantBody {
 				t.Errorf("%q: body %q", addr, rec.Body.String())
@@ -166,7 +166,7 @@ func TestCachedPrefixesRefreshesAtMostEvery30s(t *testing.T) {
 
 func TestLANOnlyTailscaleDisabledMessage(t *testing.T) {
 	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, no)
-	tsMsg := `{"error":"Tailscale access is disabled. Start macharbor with --allow-tailscale."}` + "\n"
+	tsMsg := `{"error":"Tailscale access is off. Turn it on in the settings of the panel, from your home network."}` + "\n"
 	lanMsg := `{"error":"Access is limited to the local network"}` + "\n"
 	for addr, wantBody := range map[string]string{
 		"100.101.102.103:1":     tsMsg,

@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -46,6 +47,10 @@ type Checker struct {
 	StartDelay time.Duration                        // default 30s
 	After      func(time.Duration) <-chan time.Time // default time.After
 
+	// Daily says whether Run may ask GitHub now; nil means yes. Check always does.
+	Daily func() bool
+
+	once  sync.Once // defaults
 	mu    sync.Mutex
 	state savedState
 }
@@ -74,7 +79,9 @@ func (c *Checker) Status() Status {
 	return s
 }
 
-func (c *Checker) defaults() {
+func (c *Checker) defaults() { c.once.Do(c.setDefaults) }
+
+func (c *Checker) setDefaults() {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
@@ -116,7 +123,9 @@ func (c *Checker) Run(ctx context.Context) {
 			return
 		case <-c.After(wait):
 		}
-		c.checkOnce(ctx)
+		if c.Daily == nil || c.Daily() {
+			_ = c.checkOnce(ctx)
+		}
 		wait = c.Interval
 	}
 }
@@ -136,12 +145,26 @@ func (c *Checker) load() (savedState, bool) {
 	return st, true
 }
 
-func (c *Checker) checkOnce(ctx context.Context) {
+// ErrLocalBuild means that this binary is not a release, so nothing can be
+// newer than it.
+var ErrLocalBuild = errors.New("update: this is a local build, not a release")
+
+// Check asks GitHub now.
+func (c *Checker) Check(ctx context.Context) error {
+	if !IsReleaseVersion(c.Current) {
+		return ErrLocalBuild
+	}
+	c.defaults()
+	return c.checkOnce(ctx)
+}
+
+func (c *Checker) checkOnce(ctx context.Context) error {
 	c.mu.Lock()
 	st := c.state
 	c.mu.Unlock()
 	st.CheckedAt = c.Now()
-	if rel, err := FetchLatest(ctx, c.Client, c.Endpoint, c.Current); err != nil {
+	rel, err := FetchLatest(ctx, c.Client, c.Endpoint, c.Current)
+	if err != nil {
 		slog.Debug("update check failed", "err", err)
 	} else {
 		st.Latest, st.Notes, st.URL = rel.Tag, rel.Notes, rel.URL
@@ -152,6 +175,7 @@ func (c *Checker) checkOnce(ctx context.Context) {
 	if err := c.save(st); err != nil {
 		slog.Debug("could not save the update check", "err", err)
 	}
+	return err
 }
 
 // save writes st atomically with mode 0600.

@@ -125,6 +125,11 @@ func LoadOrCreateCert(dir string, hosts []string) (tls.Certificate, error) {
 	return createCert(dir, hosts, time.Now())
 }
 
+// NewCert replaces the certificate stored in dir.
+func NewCert(dir string, hosts []string) (tls.Certificate, error) {
+	return createCert(dir, hosts, time.Now())
+}
+
 func loadValid(dir string, hosts []string, now time.Time) (tls.Certificate, string) {
 	c, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
 	if err != nil || len(c.Certificate) == 0 {

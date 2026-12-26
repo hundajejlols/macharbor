@@ -4,8 +4,11 @@ import { accountError } from './setup.js';
 export const SECTIONS = [
   { id: 'general', name: 'General', about: 'Theme, charts, start at login' },
   { id: 'account', name: 'Account', about: 'Password, devices' },
+  { id: 'access', name: 'Access', about: 'Home and Tailscale, address, port' },
+  { id: 'updates', name: 'Updates', about: 'Version, daily check, going back' },
   { id: 'consoles', name: 'Consoles', about: 'Idle time, saved logins' },
   { id: 'about', name: 'About and help', about: 'License, documentation, logs' },
+  { id: 'remove', name: 'Start over or remove', about: 'Setup again, remove MacHarbor' },
 ];
 
 // sectionOf returns the section of an address; '' is the first one.
@@ -38,3 +41,17 @@ export function passwordError({ current, password, repeat }) {
   if (!wrong) return null;
   return wrong.field === 'repeat' ? { field: 'repeat', text: 'The two new passwords are not the same.' } : { field: 'password', text: wrong.text };
 }
+
+// portError explains why text is not a port for the panel, '' when it is one.
+export function portError(text) {
+  const ok = /^\d+$/.test(text) && Number(text) >= 1024 && Number(text) <= 65535;
+  return ok ? '' : 'Use a number from 1024 to 65535.';
+}
+
+// newAddress is the panel after it has moved, for the browser at loc.
+export const newAddress = (loc, port) => `https://${loc.hostname}:${port}`;
+
+const RELEASES = 'https://github.com/hundajejlols/macharbor/releases';
+
+// releaseURL is the page with the changes of a version.
+export const releaseURL = (version) => (/^v\d+\.\d+\.\d+$/.test(version) ? `${RELEASES}/tag/${version}` : RELEASES);

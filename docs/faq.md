@@ -70,7 +70,7 @@ the easiest fit for always-on services.
 
 ## Can I reach the panel away from home?
 
-Yes, over [Tailscale](https://tailscale.com) (enable it during first-run setup
+Yes, over [Tailscale](https://tailscale.com) (enable it during first-run setup, in **Settings**,
 or pass `--allow-tailscale`), or through another VPN into your home network. Do
 not expose the panel to the public internet or place it behind a public reverse
 proxy; see [Security](../README.md#security).
