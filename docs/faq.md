@@ -22,11 +22,8 @@ powered by Tart or QEMU with an in-browser display.
 
 ## How do I run full virtual machines with Tart?
 
-On Apple Silicon Macs, install [Tart](https://tart.run) with Homebrew:
-
-```sh
-brew install openai/tools/tart
-```
+On Apple Silicon Macs, install [Tart](https://tart.run): click the name of your Mac
+in the panel, then **Programs** and **Download**.
 
 MacHarbor detects Tart automatically without needing a restart or root
 privileges. Use **+ New -> Virtual machine** to create Linux or macOS VMs with
@@ -36,11 +33,8 @@ machines continue to work normally whether or not Tart is installed.
 
 ## How do I install a system from an ISO file?
 
-Install QEMU with Homebrew:
-
-```sh
-brew install qemu
-```
+Install QEMU: click the name of your Mac in the panel, then **Programs** and
+**Download**. With Homebrew in a terminal it is `brew install qemu`.
 
 Then choose **+ New -> Virtual machine**, pick **QEMU** and upload an installer
 (`.iso`) or a ready disk image (`.qcow2`, `.img`, `.raw`). The system must be

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountError, codeFromHash, engineView, panelURLs, passwordStrength, waitForPanel } from './setup.js';
+import { accountError, codeFromHash, panelURLs, passwordStrength, waitForPanel } from './setup.js';
 
 describe('codeFromHash', () => {
   it('takes the code from the link', () => {
@@ -35,14 +35,6 @@ describe('passwordStrength', () => {
     expect(level('😀'.repeat(5))).toBe(1); // as the server counts
   });
   it('says how much is missing', () => expect(passwordStrength('Short-1').text).toBe('Too short: 7 of 10 characters.'));
-});
-
-describe('engineView', () => {
-  it('offers the download only when OrbStack is missing', () => {
-    expect(engineView({ available: true })).toMatchObject({ ok: true, download: false });
-    expect(engineView({ available: false, reason: 'OrbStack is not installed' })).toMatchObject({ ok: false, download: true });
-    expect(engineView({ available: false, reason: 'OrbStack is not running' })).toMatchObject({ ok: false, download: false });
-  });
 });
 
 describe('panelURLs', () => {

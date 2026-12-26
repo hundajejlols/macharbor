@@ -35,8 +35,8 @@ func TestProviderStatusMissingBinary(t *testing.T) {
 	if st.Available {
 		t.Error("Available = true, want false when tart binary is missing")
 	}
-	if !strings.Contains(st.Reason, "brew install") {
-		t.Errorf("Reason = %q, want install hint containing 'brew install'", st.Reason)
+	if !strings.Contains(st.Reason, "Programs") {
+		t.Errorf("Reason = %q, want install hint containing 'Programs'", st.Reason)
 	}
 
 	// Available when version succeeds.

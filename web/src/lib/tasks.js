@@ -10,8 +10,9 @@ export function mergeTasks(list, { reset, tasks }) {
   return [...byId.values()].sort((a, b) => b.id - a.id).slice(0, KEEP);
 }
 
-const KIND = { vm: 'VM', compose: 'project' };
+const KIND = { vm: 'VM', compose: 'project', program: '' };
 const TITLE = {
+  install: (o) => `Install ${o}`,
   start: (o) => `Start ${o}`,
   stop: (o) => `Stop ${o}`,
   restart: (o) => `Restart ${o}`,
@@ -24,7 +25,7 @@ const TITLE = {
 
 export function taskTitle({ action, kind, name }) {
   if (kind === 'panel') return action === 'update' ? `Update MacHarbor to ${name}` : `Restart MacHarbor into ${name}`;
-  const object = `${KIND[kind] || kind} ${name}`;
+  const object = `${KIND[kind] ?? kind} ${name}`.trim();
   return TITLE[action]?.(object) ?? `${action} ${object}`;
 }
 

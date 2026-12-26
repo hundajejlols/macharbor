@@ -54,7 +54,7 @@ func TestDetectEnvReportsWhatIsMissing(t *testing.T) {
 		name, want string
 		files      []string
 	}{
-		{"qemu", "brew install qemu", nil},
+		{"qemu", "Programs in the panel", nil},
 		{"qemu-img", "qemu-img", []string{"bin/qemu-system-aarch64"}},
 		{"firmware", "firmware", []string{"bin/qemu-system-aarch64", "bin/qemu-img", fwCode}},
 	} {

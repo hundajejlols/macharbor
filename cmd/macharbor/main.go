@@ -225,6 +225,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		return 1
 	}
 
+	addToolPaths(cfg.DataDir)
 	cfg.ResolveBins()
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	tartProv := tart.New(execx.OSRunner{}, cfg.TartBin, cfg.DataDir)
@@ -242,6 +243,8 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		fmt.Fprintln(errw, "Error: backups:", err)
 		return 1
 	}
+	apps := newPrograms(cfg, tasks, prov)
+	defer apps.Close()
 	var hostBinDir string
 	resolvedExe, err := resolvedExecutable()
 	if err != nil {
@@ -289,7 +292,6 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	var firstRun *api.FirstRun
 	if settings.SetupPending {
 		firstRun = &api.FirstRun{
-			Engine:         orbstackStatus(cfg),
 			URLs:           func() []api.SetupURL { return panelURLs(ln.Addr().String(), mdns, interfaceIPs()) },
 			TailscaleFlag:  tailscaleFlag,
 			AllowTailscale: tailscale.Load,
@@ -304,7 +306,18 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 				}
 				return nil
 			},
-			HandOver: func() { close(handedOver) },
+			HandOver: func() bool {
+				// The user may close the terminal now, also during an install.
+				signal.Ignore(syscall.SIGHUP)
+				waited := make(chan struct{})
+				go func() { defer close(waited); waitInstalls(ctx, apps); close(handedOver) }()
+				select {
+				case <-waited:
+					return true
+				case <-time.After(100 * time.Millisecond):
+					return false
+				}
+			},
 		}
 	}
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
@@ -328,6 +341,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Backups:       backups,
 		Tasks:         tasks,
 		FirstRun:      firstRun,
+		Programs:      apps,
 	}), netx.LocalPrefixes(), tailscale.Load)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())

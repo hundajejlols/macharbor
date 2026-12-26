@@ -6,6 +6,12 @@ things.
 
 ## [Unreleased]
 
+- **Programs:** the setup and a new tab on the page of your Mac list Homebrew, OrbStack,
+  Tailscale, Tart and QEMU, show what is installed, and install the rest with a button,
+  real progress and a way to cancel. MacHarbor checks the signature of what it installs
+  itself. When the Mac password is needed, macOS asks for it on the Mac's own screen,
+  never in the browser. On an Intel Mac it links to the download pages of OrbStack and
+  Tailscale instead.
 - **First-run setup:** your account is saved in the first step and you are logged in at
   once. If you close or reload the page, log in and go on where the rest of the setup
   waits. The access choice works without a restart, and the page shows how strong your

@@ -8,8 +8,6 @@ export const VM_MEMORY_GB_MAX = 512;
 export const VM_DISK_GB_MIN = 1;
 export const VM_DISK_GB_MAX = 4096;
 export const CUSTOM_PRESET_ID = 'custom';
-export const TART_INSTALL_CMD = 'brew install openai/tools/tart';
-export const QEMU_INSTALL_CMD = 'brew install qemu';
 export const VM_USER_HINT = "User must be 1–32 characters: lowercase letters, digits, '_' and '-', starting with a letter or '_', and not root.";
 export const UPLOAD_ACCEPT = '.iso,.qcow2,.img,.raw';
 

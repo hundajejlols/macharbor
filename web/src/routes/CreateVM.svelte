@@ -11,8 +11,6 @@
   import { link, navigate } from '../lib/router.svelte.js';
   import {
     CUSTOM_PRESET_ID,
-    QEMU_INSTALL_CMD,
-    TART_INSTALL_CMD,
     UPLOAD_ACCEPT,
     VM_CPU_MAX,
     VM_CPU_MIN,
@@ -401,15 +399,6 @@
     submitError = '';
   }
 
-  async function copyInstallCmd(cmd) {
-    try {
-      await navigator.clipboard.writeText(cmd);
-      notify('Command copied', 'success');
-    } catch {
-      notify('The browser did not allow copying', 'error');
-    }
-  }
-
   function stepTitle(step) {
     if (step.id === 'cloning') {
       return jobContext?.presetLabel ? `Download ${jobContext.presetLabel} image` : step.label;
@@ -501,14 +490,8 @@
     {:else if !anyAvailable}
       <div class="install-box" role="status">
         <h2>No virtual machine engine is installed on this Mac</h2>
-        <p>Install one with Homebrew: Tart for ready-made macOS and Linux systems, or QEMU for your own ISO and disk images. Your existing containers and Linux machines keep working normally.</p>
-        {#each [TART_INSTALL_CMD, QEMU_INSTALL_CMD] as cmd (cmd)}
-          <div class="cmd-row">
-            <code>{cmd}</code>
-            <button class="btn sm" type="button" aria-label="Copy {cmd}" onclick={() => copyInstallCmd(cmd)}><Icon name="copy" size={14} />Copy</button>
-          </div>
-        {/each}
-        <div><a class="btn" href="/" use:link>Back to overview</a></div>
+        <p>Install one of them: Tart for ready-made macOS and Linux systems, or QEMU for your own ISO and disk images. Your existing containers and Linux machines keep working normally.</p>
+        <div><a class="btn btn-primary" href="/?tab=programs" use:link>Open Programs</a> <a class="btn" href="/" use:link>Back to overview</a></div>
       </div>
     {:else}
       <form class="vm-form wide" onsubmit={submit} novalidate>
@@ -1113,22 +1096,6 @@
   .install-box p {
     margin: 0;
     color: var(--text-2);
-  }
-  .cmd-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-  }
-  .cmd-row code {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--mono);
-    font-size: 12px;
-    overflow-wrap: anywhere;
   }
   .btn.sm {
     min-height: 28px;

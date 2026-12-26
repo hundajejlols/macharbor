@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   CUSTOM_PRESET_ID,
-  TART_INSTALL_CMD,
-  QEMU_INSTALL_CMD,
   VM_CPU_MAX,
   VM_CPU_MIN,
   VM_DISK_GB_MAX,
@@ -179,7 +177,6 @@ describe('checkVM', () => {
   it('reports unavailable engine', () => {
     const down = { ...tartInfo, available: false, reason: 'Tart is not installed' };
     expect(checkVM(baseForm, { engineInfo: down }).errors.engine).toBe('Tart is not installed');
-    expect(TART_INSTALL_CMD).toBe('brew install openai/tools/tart');
   });
 });
 
@@ -303,7 +300,4 @@ describe('QEMU virtual machines', () => {
     expect(checkUpload({ name: 'b.iso', size: 0 }, files)).toContain('empty');
   });
 
-  it('knows how to install QEMU', () => {
-    expect(QEMU_INSTALL_CMD).toBe('brew install qemu');
-  });
 });

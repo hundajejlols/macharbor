@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -16,7 +15,6 @@ func firstRunServer(t *testing.T, mod func(*FirstRun)) (*tsrv, *[]string) {
 	t.Helper()
 	var log []string
 	f := &FirstRun{
-		Engine:         func(context.Context) engine.EngineStatus { return engine.EngineStatus{Available: true} },
 		URLs:           func() []SetupURL { return []SetupURL{{URL: "https://Mac.local:8443"}} },
 		AllowTailscale: func() bool { return true },
 		Autostart:      func() error { log = append(log, "agent"); return nil },
@@ -24,7 +22,7 @@ func firstRunServer(t *testing.T, mod func(*FirstRun)) (*tsrv, *[]string) {
 			log = append(log, map[bool]string{true: "save tailscale", false: "save lan"}[ts])
 			return nil
 		},
-		HandOver: func() { log = append(log, "hand over") },
+		HandOver: func() bool { log = append(log, "hand over"); return true },
 	}
 	if mod != nil {
 		mod(f)
@@ -47,18 +45,17 @@ func TestFirstRunState(t *testing.T) {
 	flag := false
 	s, _ := firstRunServer(t, func(f *FirstRun) { f.TailscaleFlag = &flag; f.Managed = true })
 	var got struct {
-		Engine         engine.EngineStatus `json:"engine"`
-		URLs           []SetupURL          `json:"urls"`
-		TailscaleFlag  *bool               `json:"tailscaleFlag"`
-		AllowTailscale bool                `json:"allowTailscale"`
-		ViaTailscale   bool                `json:"viaTailscale"`
-		Managed        bool                `json:"managed"`
+		URLs           []SetupURL `json:"urls"`
+		TailscaleFlag  *bool      `json:"tailscaleFlag"`
+		AllowTailscale bool       `json:"allowTailscale"`
+		ViaTailscale   bool       `json:"viaTailscale"`
+		Managed        bool       `json:"managed"`
 	}
 	rec := s.do("GET", "/api/first-run", "")
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(rec.Code, err)
 	}
-	if !got.Engine.Available || len(got.URLs) != 1 || got.TailscaleFlag == nil || *got.TailscaleFlag ||
+	if len(got.URLs) != 1 || got.TailscaleFlag == nil || *got.TailscaleFlag ||
 		!got.AllowTailscale || got.ViaTailscale || !got.Managed {
 		t.Fatalf("%+v", got)
 	}
@@ -72,14 +69,15 @@ func TestFirstRunFinish(t *testing.T) {
 		name, body string
 		managed    bool
 		want       []string
+		handOver   string
 	}{
-		{"start at login", `{"allowTailscale":true,"autostart":true}`, false, []string{"agent", "save tailscale", "hand over"}},
-		{"terminal only", `{"allowTailscale":false,"autostart":false}`, false, []string{"save lan"}},
+		{"start at login", `{"allowTailscale":true,"autostart":true}`, false, []string{"agent", "save tailscale", "hand over"}, "now"},
+		{"terminal only", `{"allowTailscale":false,"autostart":false}`, false, []string{"save lan"}, "none"},
 		// Under launchd the agent already exists; it must not be replaced.
-		{"managed", `{"allowTailscale":false,"autostart":true}`, true, []string{"save lan"}},
+		{"managed", `{"allowTailscale":false,"autostart":true}`, true, []string{"save lan"}, "none"},
 	} {
 		s, log := firstRunServer(t, func(f *FirstRun) { f.Managed = c.managed })
-		if rec := s.do("POST", "/api/first-run", c.body); rec.Code != 204 {
+		if rec := s.do("POST", "/api/first-run", c.body); rec.Code != 200 || jsonField(t, rec.Body.Bytes(), "handOver") != c.handOver {
 			t.Fatal(c.name, rec.Code, rec.Body)
 		}
 		if !slices.Equal(*log, c.want) {
@@ -105,7 +103,7 @@ func TestFirstRunErrorCanBeRetried(t *testing.T) {
 		t.Fatal(*log)
 	}
 	err = nil
-	if rec := s.do("POST", "/api/first-run", body); rec.Code != 204 {
+	if rec := s.do("POST", "/api/first-run", body); rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)
 	}
 }

@@ -21,6 +21,16 @@ MacHarbor is meant for a home network. Its trust model:
   every request would then look local. Use a VPN such as Tailscale for remote
   access.
 
+## Programs that MacHarbor installs
+
+The panel can install only a fixed list: Homebrew, OrbStack, Tailscale, Tart and QEMU.
+The browser sends an ID, never an address or a command. Homebrew, Tailscale and Tart
+come from their makers; MacHarbor installs them only if they are notarized by Apple and
+signed by the expected developer. For the packages that need an administrator, this is
+checked again on a copy that only root can change. OrbStack and QEMU come through
+Homebrew, which checks their checksums. The Mac password is typed only into the window
+that macOS shows on the Mac.
+
 ## Signed releases
 
 Releases after 0.1.3 include `SHA256SUMS.sig`, an Ed25519 signature of

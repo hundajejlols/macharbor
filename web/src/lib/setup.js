@@ -31,12 +31,6 @@ export function passwordStrength(password) {
   return { level: 2, text: 'Good enough. A longer one is stronger.' };
 }
 
-export function engineView(engine) {
-  if (engine?.available) return { ok: true, download: false, text: 'OrbStack is installed and running.' };
-  const reason = engine?.reason || 'OrbStack is not ready';
-  return { ok: false, download: reason === 'OrbStack is not installed', text: reason + '.' };
-}
-
 // panelURLs lists the addresses that will work, each with a note on where.
 export function panelURLs(urls, allowTailscale) {
   return urls

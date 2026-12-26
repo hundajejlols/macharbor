@@ -2,15 +2,17 @@
   import Logo from '../components/Logo.svelte';
   // First-run setup. The account is saved at once; the other steps belong to
   // the logged-in panel, so after a reload the user logs in and goes on.
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import Programs from '../components/Programs.svelte';
+  import Waves from '../components/Waves.svelte';
   import { api } from '../lib/api.js';
-  import { accountError, codeFromHash, engineView, panelURLs, passwordStrength, waitForPanel } from '../lib/setup.js';
+  import { homebrewReady, stillInstalling } from '../lib/programs.js';
+  import { accountError, codeFromHash, panelURLs, passwordStrength, waitForPanel } from '../lib/setup.js';
 
   // account: who is logged in, '' before the first step.
   let { account, onready } = $props();
 
-  const steps = ['Account', 'OrbStack', 'Access', 'Start'];
-  const RECHECK_MS = 4000;
+  const steps = ['Account', 'Programs', 'Access', 'Start'];
 
   // The code leaves the address bar at once, so it is not kept in the history.
   let code = $state(codeFromHash(location.hash));
@@ -18,6 +20,8 @@
 
   let codeOk = $state(false);
   let info = $state(null); // answer of GET /api/first-run
+  let programs = $state([]);
+  let handOver = $state('none');
   let step = $state(0); // 0..3, then 4 = done
   let error = $state('');
   let notice = $state(''); // while the server starts
@@ -31,7 +35,6 @@
   let heading = $state(null);
 
   const strength = $derived(passwordStrength(password));
-  const engine = $derived(engineView(info?.engine));
   const hasTailscale = $derived(Boolean(info?.urls.some((u) => u.tailscale)));
 
   async function checkCode() {
@@ -89,28 +92,42 @@
   if (untrack(() => account)) loadSteps();
   else if (code) checkCode();
 
-  // OrbStack may be installed or started while its step is open.
-  $effect(() => {
-    if (step !== 1 || engine.ok) return;
-    let stopped = false;
-    let timer;
-    const check = async () => {
+  // Homebrew unlocks the other programs, so without it the step is only skipped.
+  const brew = $derived(homebrewReady(programs));
+  const running = $derived(stillInstalling(programs));
+  const names = (list) => list.map((p) => p.name).join(', ');
+
+  function programsFail(e) {
+    if (e.status !== 401) return false;
+    onready();
+    return true;
+  }
+
+  let gone = false;
+  onDestroy(() => (gone = true));
+
+  // The last page has no list of programs that would keep this fresh.
+  async function watchInstalls() {
+    while (step === 4 && !gone) {
       try {
-        const next = await api.firstRun();
-        if (!stopped) info = next;
+        ({ programs } = await api.programs());
       } catch (e) {
-        // the next round tries again, but not without a session or
-        // after another tab finished the setup
-        if (!stopped && (e.status === 401 || e.status === 409)) return onready();
+        if (e.status === 401) programs = []; // the server has restarted, so all is done
       }
-      if (!stopped) timer = setTimeout(check, RECHECK_MS);
-    };
-    timer = setTimeout(check, RECHECK_MS);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  });
+      if (!running.length) return;
+      await new Promise((done) => setTimeout(done, 2000));
+    }
+  }
+
+  async function leavePrograms() {
+    try {
+      info = await api.firstRun(); // Tailscale may have come, with its address
+    } catch (e) {
+      stepError(e);
+      return;
+    }
+    go(2);
+  }
 
   async function go(to) {
     error = '';
@@ -130,7 +147,8 @@
     } else if (step === 0) {
       error = accountError({ username, password, repeat });
       if (!error) createAccount();
-    } else if (step < 3) go(step + 1);
+    } else if (step === 1) leavePrograms();
+    else if (step < 3) go(step + 1);
     else finish();
   }
 
@@ -138,36 +156,37 @@
     busy = true;
     error = '';
     try {
-      await api.finishFirstRun({ allowTailscale: tailscale, autostart });
+      ({ handOver } = await api.finishFirstRun({ allowTailscale: tailscale, autostart }));
     } catch (e) {
       stepError(e);
       return;
     } finally {
       busy = false;
     }
+    programs = [];
     await go(4);
+    watchInstalls();
     if (info.viaTailscale && !tailscale) {
       panel = 'away'; // this device has just lost access
       return;
     }
     // With the start at login another server takes over, and it wants a login.
-    const fresh = autostart && !info.managed;
-    panel = (await waitForPanel(() => api.me(), { fresh })) ? 'ready' : 'silent';
+    panel = (await waitForPanel(() => api.me(), { fresh: handOver === 'now' })) ? 'ready' : 'silent';
   }
 </script>
 
 <main class="wrap">
-  <form class="box" onsubmit={next} aria-labelledby="setup-title" novalidate>
+  <form class="box" class:wide={step === 1} onsubmit={next} aria-labelledby="setup-title" novalidate>
     <div class="hd">
       <Logo size={32} />
       <h1 id="setup-title">Welcome to MacHarbor</h1>
     </div>
 
-    {#if info || codeOk}
+    {#if (info || codeOk) && step < 4}
       <ol class="steps" aria-label="Setup steps">
         {#each steps as name, i (name)}
           <li class:now={i === step} class:past={i < step} aria-current={i === step ? 'step' : undefined}>
-            <span class="n" aria-hidden="true">{i < step ? '✓' : i + 1}</span>{name}
+            {name}{#if i < step}<span class="sr-only">, done</span>{/if}
           </li>
         {/each}
       </ol>
@@ -202,20 +221,9 @@
         </div>
         {#if notice}<p class="hint" role="status">{notice}</p>{/if}
       {:else if step === 1}
-        <h2 tabindex="-1" bind:this={heading}>OrbStack</h2>
-        <p class="sub">MacHarbor runs containers and Linux machines with the OrbStack app.</p>
-        <p class="state" class:ok={engine.ok} role="status">
-          {#if engine.ok}<span aria-hidden="true">✓</span>{:else}<span class="spinner" aria-hidden="true"></span>{/if}
-          {engine.text}
-        </p>
-        {#if !engine.ok}
-          {#if engine.download}
-            <p><a href="https://orbstack.dev/download" target="_blank" rel="noreferrer">Download OrbStack</a>, install it on the Mac that runs MacHarbor and open it once.</p>
-          {:else}
-            <p>Open the OrbStack app on the Mac that runs MacHarbor and finish its own first steps.</p>
-          {/if}
-          <p class="hint">This page checks again by itself. You can also continue and do it later.</p>
-        {/if}
+        <h2 tabindex="-1" bind:this={heading}>Get this Mac ready</h2>
+        <p class="sub">{brew ? 'Take what you need, the rest can wait. You find this list later in the panel under Programs.' : 'Start with Homebrew. It then unlocks everything else. Take what you need, the rest can wait.'}</p>
+        <Programs onlist={(l) => (programs = l)} onfail={programsFail} />
       {:else if step === 2}
         <h2 tabindex="-1" bind:this={heading}>Who can reach the panel?</h2>
         <fieldset disabled={info.tailscaleFlag !== null}>
@@ -248,6 +256,13 @@
           {#if !autostart}<p class="hint">MacHarbor stops when you close the terminal window.</p>{/if}
         {/if}
       {:else}
+        <div class="arrive" aria-hidden="true">
+          <div class="water"><Waves /></div>
+          <svg class="boat" width="64" height="58" viewBox="1 1 14 13">
+            <path class="sail" d="M6.11 1.79L10.31 6L6.11 10.21L4.69 8.79L7.49 6L4.69 3.21Z" />
+            <path class="hull" d="M2 11H14L12 13H4L2 12Z" />
+          </svg>
+        </div>
         <h2 tabindex="-1" bind:this={heading}>MacHarbor is ready</h2>
         <p class="sub">Open the panel at any of these addresses. Your username is <strong>{account}</strong>.</p>
         <ul class="urls">
@@ -255,6 +270,9 @@
             <li><a href={u.url}>{u.url}</a>{#if u.note}<small>{u.note}</small>{/if}</li>
           {/each}
         </ul>
+        {#if running.length}
+          <p class="banner" role="status">Still installing: {names(running)}. It goes on in the background.{handOver === 'later' ? ' When it is done, MacHarbor restarts once and you log in again.' : ''}</p>
+        {/if}
         {#if panel === 'away'}
           <p class="banner" role="status">Tailscale access is off now, so the panel does not open from here. Use a device in your home network.</p>
         {/if}
@@ -274,9 +292,9 @@
             {#if panel === 'waiting'}<span class="spinner" aria-hidden="true"></span>Starting…{:else}Open panel{/if}
           </button>
         {:else}
-          <button class="btn btn-primary" type="submit" disabled={busy || (!account && !codeOk && step === 0 && !code.trim())}>
+          <button class="btn" class:btn-primary={step !== 1 || brew} type="submit" disabled={busy || (!account && !codeOk && step === 0 && !code.trim())}>
             {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-            {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if step === 3}Finish{:else if step === 1 && !engine.ok}Continue without OrbStack{:else}Next{/if}
+            {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if step === 3}Finish{:else if step === 1 && !brew}Skip for now{:else}Next{/if}
           </button>
         {/if}
       </div>
@@ -299,6 +317,9 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
+  }
+  .box.wide {
+    width: min(40rem, 100%);
   }
   .hd {
     display: flex;
@@ -324,39 +345,61 @@
     padding: 16px 24px;
     list-style: none;
     border-bottom: 1px solid var(--box-head-border);
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--text-3);
   }
   .steps li {
     flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
+    display: grid;
+    gap: var(--sp-2);
+    align-content: start;
   }
-  @media (max-width: 480px) {
-    .steps li {
-      flex-direction: column;
-    }
+  .steps li::before {
+    content: '';
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bar-track);
   }
-  .n {
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border: 1px solid var(--border-strong);
-    border-radius: 50%;
-    font-size: 11px;
+  .steps li.past::before,
+  .steps li.now::before {
+    background: var(--accent);
   }
-  .steps .now {
+  .steps li.now {
     color: var(--text);
     font-weight: 600;
   }
-  .now .n,
-  .past .n {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-text);
+  .arrive {
+    position: relative;
+    height: 80px;
+    overflow: hidden;
+  }
+  .water {
+    position: absolute;
+    inset: auto 0 4px;
+    opacity: 0.45;
+  }
+  .boat {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    margin-left: -32px;
+    animation: sail 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .sail {
+    fill: #e57000;
+  }
+  .hull {
+    fill: var(--text);
+  }
+  @keyframes sail {
+    from {
+      transform: translateX(-18rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .boat {
+      animation: none;
+    }
   }
   .bd {
     display: grid;
@@ -385,18 +428,6 @@
   }
   .meter.l3 i {
     background: var(--state-running);
-  }
-  .state {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    padding: var(--sp-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    font-weight: 600;
-  }
-  .state.ok {
-    border-color: var(--accent);
   }
   fieldset {
     display: grid;

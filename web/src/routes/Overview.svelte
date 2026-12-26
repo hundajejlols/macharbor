@@ -1,5 +1,6 @@
 <script>
   import AppsTable from '../components/AppsTable.svelte';
+  import Programs from '../components/Programs.svelte';
   import BackupsTab from '../components/BackupsTab.svelte';
   import ChartPicks from '../components/ChartPicks.svelte';
   import Icon from '../components/Icon.svelte';
@@ -138,7 +139,7 @@
         <p class="quiet" role="status">{live.error ? 'Could not load the apps. Trying again shortly…' : 'Loading the apps…'}</p>
       {:else if emptyState === 'engine-down'}
         {@const down = engineDown(live.engines, h?.hostname)}
-        <div class="empty" role="status"><h3>{down.title}</h3><p>{down.text}</p></div>
+        <div class="empty" role="status"><h3>{down.title}</h3><p>{down.text}</p>{#if down.install}<a class="btn btn-primary" href="/?tab=programs" use:link>Open Programs</a>{/if}</div>
       {:else if emptyState === 'empty'}
         <div class="empty">
           <h3>No apps yet</h3>
@@ -168,12 +169,18 @@
   {:else if tab === 'backups'}
     <div class="boxes"><BackupsTab /></div>
   {/if}
+  {#if tab === 'programs'}
+    <div class="programs"><Programs /></div>
+  {/if}
   {#if shellOpened}
     <div class="fill" hidden={tab !== 'shell'}><Terminal url={HOST_CONSOLE_PATH} active={true} /></div>
   {/if}
 </main>
 
 <style>
+  .programs {
+    max-width: 44rem;
+  }
   .strip {
     align-items: center;
     gap: 12px;

@@ -100,6 +100,8 @@ type Options struct {
 	Tasks *tasklog.Log
 	// Backups serves /api/backups; nil means they are not available.
 	Backups Backups
+	// Programs serves /api/programs; nil means that it is not available.
+	Programs Programs
 	// FirstRun is the unfinished setup; nil means that there is none.
 	FirstRun *FirstRun
 }
@@ -206,6 +208,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	s.vmRoutes(mux)
 	s.backupRoutes(mux)
 	s.firstRunRoutes(mux)
+	s.programRoutes(mux)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.HandleFunc("/", staticHandler(opts.Static))
 	return securityHeaders(s.requireAuth(mux))

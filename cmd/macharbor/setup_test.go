@@ -9,16 +9,19 @@ import (
 	"net/http/cookiejar"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/auth"
 	"github.com/hundajejlols/macharbor/internal/config"
+	"github.com/hundajejlols/macharbor/internal/programs"
 )
 
 // lockedBuffer is written by the server and read by the test.
@@ -204,7 +207,7 @@ func TestServeSetupThenNormalServer(t *testing.T) {
 	if got := r.send("POST", base+"/api/login", "", account); got != http.StatusOK {
 		t.Fatal(got)
 	}
-	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":true,"autostart":false}`); got != http.StatusNoContent {
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":true,"autostart":false}`); got != http.StatusOK {
 		t.Fatal(got)
 	}
 	if s := r.settings(); s.SetupPending || !s.AllowTailscale {
@@ -226,7 +229,7 @@ func TestServeSetupThenNormalServer(t *testing.T) {
 func TestServeSetupHandsOverToLaunchd(t *testing.T) {
 	r, agent := startSetup(t, true)
 	base := r.createAccount()
-	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusNoContent {
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusOK {
 		t.Fatal(got)
 	}
 	if c := r.exit(); c != 0 {
@@ -241,10 +244,40 @@ func TestServeSetupHandsOverToLaunchd(t *testing.T) {
 	}
 }
 
+// An installation must not be cut off by the hand-over.
+func TestServeSetupHandsOverAfterInstalls(t *testing.T) {
+	installing := make(chan struct{})
+	old := waitInstalls
+	waitInstalls = func(ctx context.Context, _ *programs.Manager) {
+		select {
+		case <-installing:
+		case <-ctx.Done():
+		}
+	}
+	defer func() { waitInstalls = old; signal.Reset(syscall.SIGHUP) }()
+	r, agent := startSetup(t, true)
+	base := r.createAccount()
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusOK {
+		t.Fatal(got)
+	}
+	// The setup said that the terminal can be closed.
+	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := r.send("GET", base+"/api/me", "", ""); got != http.StatusOK {
+		t.Fatal("the panel stopped:", got)
+	}
+	close(installing)
+	if c := r.exit(); c != 0 || !slices.Contains(*agent, "start") {
+		t.Fatal(c, *agent)
+	}
+}
+
 func TestServeSetupKeepsRunningWhenLaunchdRefuses(t *testing.T) {
 	r, _ := startSetup(t, false)
 	base := r.createAccount()
-	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusNoContent {
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusOK {
 		t.Fatal(got)
 	}
 	base = "https://" + r.addr()

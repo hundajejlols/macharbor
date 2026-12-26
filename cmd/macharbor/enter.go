@@ -276,6 +276,7 @@ func resolveDataDir(flagVal string, getenv func(string) string) (string, error) 
 func loadSnapshot(dataDir string, deps cliDeps, stderr io.Writer) (*engine.Registry, []engine.Workload, int) {
 	cfg := config.Default()
 	cfg.DataDir = dataDir
+	addToolPaths(cfg.DataDir)
 	cfg.ResolveBins()
 
 	store, err := vmid.Open(filepath.Join(dataDir, "vmids.json"))

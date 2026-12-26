@@ -2,6 +2,7 @@
 export const NODE_TABS = [
   { value: 'overview', label: 'Overview' },
   { value: 'backups', label: 'Backups' },
+  { value: 'programs', label: 'Programs' },
   { value: 'shell', label: 'Shell' },
 ];
 
@@ -39,5 +40,6 @@ export function engineDown(engines, hostname) {
   if (title === 'OrbStack is not running') {
     return { title, text: `None of your apps works until it starts. Open OrbStack on ${hostname || 'this Mac'} and this list comes back by itself.` };
   }
+  if (title === 'OrbStack is not installed') return { title, text: 'Install it here and your apps can start.', install: true };
   return { title, text: 'Your apps are shown here as soon as this is solved.' };
 }

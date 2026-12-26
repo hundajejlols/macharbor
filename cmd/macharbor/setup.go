@@ -12,15 +12,18 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/api"
 	"github.com/hundajejlols/macharbor/internal/autostart"
 	"github.com/hundajejlols/macharbor/internal/config"
-	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
+	"github.com/hundajejlols/macharbor/internal/programs"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 // Replaced in tests, which must not touch the browser or launchd.
@@ -174,14 +177,32 @@ func printSetupLinks(w io.Writer, urls []api.SetupURL, code string, tailscale bo
 	fmt.Fprint(w, "\nThe links contain a one-time code: whoever has it can take over the setup, so\ndo not share them. The browser warns once about the certificate, because\nMacHarbor signs its own.\n\n")
 }
 
-// orbstackStatus looks for OrbStack each time: it may be installed meanwhile.
-func orbstackStatus(cfg config.Config) func(context.Context) engine.EngineStatus {
-	return func(ctx context.Context) engine.EngineStatus {
-		c := cfg
-		c.ResolveBins()
-		return orbstack.New(execx.OSRunner{}, c.DockerBin, c.OrbBin, "").Status(ctx)
+// programsDir is where MacHarbor puts the programs that it installs itself.
+func programsDir(dataDir string) string { return filepath.Join(dataDir, "programs") }
+
+// addToolPaths lets MacHarbor find programs in the folders that they install
+// into, also those that come while it runs: launchd starts it with a short PATH.
+// Folders of the user's own PATH win.
+func addToolPaths(dataDir string) {
+	home, _ := os.UserHomeDir()
+	have := filepath.SplitList(os.Getenv("PATH"))
+	for _, dir := range []string{filepath.Join(home, ".orbstack", "bin"), "/opt/homebrew/bin", "/usr/local/bin", programs.Path(programsDir(dataDir))} {
+		if !slices.Contains(have, dir) {
+			have = append(have, dir)
+		}
 	}
+	_ = os.Setenv("PATH", strings.Join(have, string(filepath.ListSeparator)))
 }
+
+func newPrograms(cfg config.Config, tasks *tasklog.Log, orb *orbstack.Provider) *programs.Manager {
+	sys := programs.Mac()
+	sys.OrbStackReady = func(ctx context.Context) bool { return orb.Status(ctx).Available }
+	sys.TailscaleReady = func(context.Context) bool { return len(netx.TailscaleAddrs(interfaceIPs())) > 0 }
+	return programs.New(programs.Options{Dir: programsDir(cfg.DataDir), Tasks: tasks, System: sys})
+}
+
+// waitInstalls is replaced in tests, which must not install anything.
+var waitInstalls = func(ctx context.Context, m *programs.Manager) { m.WaitInstalls(ctx) }
 
 // handOver starts the launchd agent that the setup has written. False means
 // that this process has to go on as the server.

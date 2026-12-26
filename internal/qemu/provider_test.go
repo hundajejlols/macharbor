@@ -290,7 +290,7 @@ func TestProviderBridgedIPComesFromARP(t *testing.T) {
 func TestProviderWithoutQEMU(t *testing.T) {
 	p := New(execx.NewFake(), config.Config{DataDir: t.TempDir(), QEMUBin: "/none/qemu"})
 	st := p.Status(context.Background())
-	if st.Available || !strings.Contains(st.Reason, "brew install qemu") {
+	if st.Available || !strings.Contains(st.Reason, "Programs in the panel") {
 		t.Fatalf("Status = %+v", st)
 	}
 	info := p.VMInfo(context.Background())

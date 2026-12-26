@@ -105,7 +105,7 @@ func (p *Provider) Status(ctx context.Context) engine.EngineStatus {
 	}
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			st.Reason = "Tart is not installed (brew install openai/tools/tart)"
+			st.Reason = "Tart is not installed (see Programs in the panel)"
 			return st
 		}
 		st.Reason = "Tart is unavailable"

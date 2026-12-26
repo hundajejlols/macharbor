@@ -64,10 +64,11 @@ describe('pickNodeTab', () => {
 });
 
 describe('NODE_TABS', () => {
-  it('lists Overview, Backups and Shell', () => {
+  it('lists Overview, Backups, Programs and Shell', () => {
     expect(NODE_TABS).toEqual([
       { value: 'overview', label: 'Overview' },
       { value: 'backups', label: 'Backups' },
+      { value: 'programs', label: 'Programs' },
       { value: 'shell', label: 'Shell' },
     ]);
   });

@@ -33,6 +33,7 @@ describe('taskTitle', () => {
     [{ action: 'delete', kind: 'backup', name: 'web-1' }, 'Delete backup web-1'],
     [{ action: 'update', kind: 'panel', name: 'v1.2.3' }, 'Update MacHarbor to v1.2.3'],
     [{ action: 'restart', kind: 'panel', name: 'v1.2.3' }, 'Restart MacHarbor into v1.2.3'],
+    [{ action: 'install', kind: 'program', name: 'Homebrew' }, 'Install Homebrew'],
     [{ action: 'dance', kind: 'unicorn', name: 'x' }, 'dance unicorn x'],
   ])('%o', (over, want) => expect(taskTitle(task(over))).toBe(want));
 });

@@ -52,10 +52,11 @@ mv macharbor-darwin-arm64 macharbor && chmod +x macharbor
 ```
 
 **3. Finish setup in your browser:** on the first run, MacHarbor opens a guided
-setup (creating your admin account, checking OrbStack, choosing LAN-only or
-Tailscale access, and optionally enabling start at login). On a **headless Mac
-mini**, open one of the setup links printed in the terminal from another
-computer. Accept the self-signed HTTPS certificate warning once.
+setup (creating your admin account, installing Homebrew, OrbStack, Tailscale,
+Tart and QEMU as you need them, choosing LAN-only or Tailscale access, and
+optionally enabling start at login). On a **headless Mac mini**, open one of the
+setup links printed in the terminal from another computer. Accept the
+self-signed HTTPS certificate warning once.
 
 After setup, open **`https://<your-mac>.local:8443`** (or
 `https://localhost:8443` locally). To skip the browser wizard, set a password in

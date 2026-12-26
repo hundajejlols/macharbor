@@ -1,17 +1,12 @@
 package api
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"sync"
-	"time"
 
-	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/netx"
 )
-
-const firstRunEngineTimeout = 10 * time.Second
 
 // SetupURL is an address of the panel.
 type SetupURL struct {
@@ -23,8 +18,7 @@ type SetupURL struct {
 // It belongs to the logged-in panel, so a closed page loses nothing: the user
 // logs in and goes on. All functions are required.
 type FirstRun struct {
-	Engine func(context.Context) engine.EngineStatus
-	URLs   func() []SetupURL
+	URLs func() []SetupURL
 	// TailscaleFlag is the --allow-tailscale flag, nil when it was not given.
 	TailscaleFlag *bool
 	// AllowTailscale is what counts at the moment.
@@ -34,7 +28,9 @@ type FirstRun struct {
 
 	Autostart func() error                    // prepares the start at login
 	Save      func(allowTailscale bool) error // stores the choice and ends the setup
-	HandOver  func()                          // asks the server to go on under launchd
+	// HandOver asks the server to go on under launchd. False means that it
+	// happens later, because programs are being installed.
+	HandOver func() (now bool)
 
 	mu   sync.Mutex
 	done bool
@@ -64,10 +60,7 @@ func (s *server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 		noFirstRun(w)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), firstRunEngineTimeout)
-	defer cancel()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"engine":         f.Engine(ctx),
 		"urls":           f.URLs(),
 		"tailscaleFlag":  f.TailscaleFlag,
 		"allowTailscale": f.AllowTailscale(),
@@ -115,8 +108,12 @@ func (s *server) handleFinishFirstRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.done = true
-	w.WriteHeader(http.StatusNoContent)
+	handOver := "none"
 	if autostart {
-		f.HandOver()
+		handOver = "later"
+		if f.HandOver() {
+			handOver = "now"
+		}
 	}
+	writeJSON(w, http.StatusOK, map[string]string{"handOver": handOver})
 }

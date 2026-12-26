@@ -37,7 +37,7 @@ func DetectEnv(cfg config.Config) (Env, error) {
 	}
 	bin, err := exec.LookPath(env.QEMUBin)
 	if err != nil {
-		return Env{}, errors.New("QEMU is not installed (brew install qemu)")
+		return Env{}, errors.New("QEMU is not installed (see Programs in the panel)")
 	}
 	if _, err := exec.LookPath(env.QEMUImgBin); err != nil {
 		return Env{}, errors.New("qemu-img is missing (brew reinstall qemu)")
