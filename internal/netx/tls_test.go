@@ -1,16 +1,19 @@
 package netx
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,5 +279,30 @@ func TestCertNotRegeneratedOnIPDrift(t *testing.T) {
 	}
 	if string(a.Certificate[0]) != string(b.Certificate[0]) {
 		t.Fatal("regenerated on IP drift")
+	}
+}
+
+// The first start is not a problem, so its message must not sound like one.
+func TestFirstCertificateIsNoError(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	dir := filepath.Join(t.TempDir(), "tls")
+	if _, err := LoadOrCreateCert(dir, testHosts); err != nil {
+		t.Fatal(err)
+	}
+	if s := buf.String(); !strings.Contains(s, "Created a certificate for this Mac") || strings.Contains(s, "missing") || strings.Contains(s, "invalid") {
+		t.Fatal(s)
+	}
+	buf.Reset()
+	if err := os.WriteFile(filepath.Join(dir, "cert.pem"), []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreateCert(dir, testHosts); err != nil {
+		t.Fatal(err)
+	}
+	if s := buf.String(); !strings.Contains(s, "warn once more") || !strings.Contains(s, "reason=") {
+		t.Fatal(s)
 	}
 }

@@ -117,7 +117,11 @@ func LoadOrCreateCert(dir string, hosts []string) (tls.Certificate, error) {
 	if reason == "" {
 		return c, nil
 	}
-	slog.Info("TLS certificate regenerated", "reason", reason)
+	if _, err := os.Stat(filepath.Join(dir, "cert.pem")); errors.Is(err, os.ErrNotExist) {
+		slog.Info("Created a certificate for this Mac")
+	} else {
+		slog.Info("Created a new certificate; the browser will warn once more", "reason", reason)
+	}
 	return createCert(dir, hosts, time.Now())
 }
 

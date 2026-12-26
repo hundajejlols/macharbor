@@ -6,6 +6,9 @@ things.
 
 ## [Unreleased]
 
+- **A calmer first start:** the terminal no longer talks about an "invalid or missing
+  certificate" and TLS errors when everything is fine.
+
 ## [0.7.0] - 2026-12-26
 
 The setup now does the whole job: it prepares the Mac to run as a server and installs

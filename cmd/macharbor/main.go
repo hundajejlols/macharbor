@@ -394,6 +394,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		IdleTimeout:       120 * time.Second,
 		WriteTimeout:      0, // SSE and long creates
 		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          serverLog(os.Stderr),
 	}
 
 	restarts.Start()
