@@ -122,6 +122,13 @@ func (r *restore) run(ctx context.Context) (result string, err error) {
 	if err := checkSpace(r.t.m.o.Home, r.man.rawBytes(), "on this Mac"); err != nil {
 		return "", err
 	}
+	for _, e := range r.man.Data {
+		if e.Kind != dataVolume {
+			if err := r.t.mayUse(ctx, e.Source); err != nil {
+				return "", err
+			}
+		}
+	}
 	for _, i := range r.man.Images {
 		if r.images[i.ID], err = r.ensureImage(ctx, i); err != nil {
 			return "", err

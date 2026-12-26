@@ -26,6 +26,9 @@ things.
 - **macOS permissions survive updates:** releases are now signed with the same
   certificate every time, so macOS keeps the permissions you gave MacHarbor, such as
   access to a backup folder. It asks one last time after the update to this version.
+- **Backups no longer hang on a macOS question:** when macOS asks on the Mac's screen
+  whether MacHarbor may use a folder, the panel says so. Without an answer the backup ends
+  with a clear message, and your app keeps running.
 
 ## [0.6.1] - 2026-12-26
 

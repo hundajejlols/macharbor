@@ -132,6 +132,11 @@ type Manager struct {
 	offWait       time.Duration // for a VM that did not, before it is started again
 	offPoll       time.Duration
 	failSave      func(journal) error // for tests
+
+	access     access
+	folderWait time.Duration // for the backup folder, while the browser waits
+	stepWait   time.Duration // before a job says that it waits for the user
+	askWait    time.Duration // for the user's answer to macOS
 }
 
 // journal is kept on disk while a job has something to undo.
@@ -161,7 +166,8 @@ func New(o Options) (*Manager, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	m := &Manager{o: o, shutdownLimit: defaultShutdownLimit, offWait: cleanupTime, offPoll: defaultOffPoll}
+	m := &Manager{o: o, shutdownLimit: defaultShutdownLimit, offWait: cleanupTime, offPoll: defaultOffPoll,
+		access: access{look: look}, folderWait: defaultFolderWait, stepWait: defaultStepWait, askWait: defaultAskWait}
 	if err := readJSON(m.settingsPath(), &m.settings); err != nil {
 		return nil, err
 	}
@@ -216,8 +222,11 @@ func (m *Manager) clearJournal() {
 }
 
 // Status describes the folder, its backups and the running or last job.
-func (m *Manager) Status(context.Context) Status {
+func (m *Manager) Status(ctx context.Context) Status {
 	folder, err := m.folder()
+	if err == nil {
+		err = m.access.check(ctx, folder, m.folderWait)
+	}
 	s := Status{Folder: folder, Available: err == nil, Backups: []Manifest{}}
 	if err != nil {
 		s.Error = userMessage(err)
@@ -323,6 +332,9 @@ type task struct {
 func (m *Manager) begin(ctx context.Context, j Job) (*task, context.Context, error) {
 	folder, err := m.folder()
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := m.access.check(ctx, folder, m.folderWait); err != nil {
 		return nil, nil, err
 	}
 	if err := os.MkdirAll(folder, 0o700); err != nil {

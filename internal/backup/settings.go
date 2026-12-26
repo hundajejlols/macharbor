@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -50,6 +51,9 @@ func (m *Manager) SetFolder(dir string) error {
 		return engine.Invalid("enter the full path of a folder, for example /Volumes/Backup/MacHarbor")
 	}
 	dir = filepath.Clean(dir)
+	if err := m.access.check(context.Background(), dir, m.folderWait); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return engine.Invalid("this folder cannot be created: " + pathReason(err))
 	}

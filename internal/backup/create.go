@@ -207,7 +207,7 @@ func (t *task) backupContainers(ctx context.Context, tg target, o backupOptions,
 	if err := t.backupNetworks(ctx, tg, man); err != nil {
 		return err
 	}
-	t.backupComposeFiles(tg, dir, man)
+	t.backupComposeFiles(ctx, tg, dir, man)
 
 	var data []source
 	data = append(data, o.extra...)
@@ -221,6 +221,11 @@ func (t *task) backupContainers(ctx context.Context, tg target, o backupOptions,
 		}
 	}
 	for _, s := range data {
+		if s.kind == dataFile { // the only data that MacHarbor reads itself
+			if err := t.mayUse(ctx, s.name); err != nil {
+				return err
+			}
+		}
 		if s.kind == dataVolume {
 			v, err := d.Volume(ctx, s.name)
 			if err != nil {
@@ -368,7 +373,7 @@ func builtinNetwork(name string) bool {
 // backupComposeFiles keeps the project's Compose files. The containers are
 // restored from their own settings, so a file that cannot be read is only
 // noted.
-func (t *task) backupComposeFiles(tg target, dir string, man *Manifest) {
+func (t *task) backupComposeFiles(ctx context.Context, tg target, dir string, man *Manifest) {
 	if tg.kind != KindCompose || len(tg.containers) == 0 {
 		return
 	}
@@ -376,7 +381,11 @@ func (t *task) backupComposeFiles(tg target, dir string, man *Manifest) {
 		if p == "" {
 			continue
 		}
-		raw, err := os.ReadFile(p)
+		var raw []byte
+		err := t.mayUse(ctx, p)
+		if err == nil {
+			raw, err = os.ReadFile(p)
+		}
 		if err == nil {
 			var f File
 			if f, err = writeFile(dir, fmt.Sprintf("compose-%d.yaml", i), raw); err == nil {

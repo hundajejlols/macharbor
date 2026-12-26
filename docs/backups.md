@@ -79,6 +79,10 @@ chosen time. Virtual machines restart for it, so pick a quiet hour:
 - **Compose `.env` files:** the Compose file is saved, while `.env` is not; the
   resolved environment values given to the containers are preserved in the
   backup.
+- **macOS permission:** the first time MacHarbor uses a folder such as Documents, or
+  an external drive, macOS may ask on the Mac's own screen. Click **Allow**. Until then
+  the backup does not start, and the app is not stopped. If you clicked Don't Allow, change it in
+  System Settings, Privacy & Security, Files & Folders.
 - **Restored copies:** a copy uses the same ports as the original (so both
   cannot run at the same time) and does not start automatically after a reboot.
   Console logins are not copied; a restored copy falls back to the panel login.
