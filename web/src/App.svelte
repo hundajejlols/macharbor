@@ -41,11 +41,16 @@
       username = me.username;
       version = me.version || '';
       forgetUpdate(); // signed in: the login screen has nothing to explain
-      phase = 'app';
+      phase = me.setupPending ? 'setup' : 'app';
     } catch (e) {
       if (e.status === 401) phase = 'login';
-      else if (e.status === 409) phase = 'setup'; // no administrator yet
-      else bootError = e.message;
+      else if (e.status === 409) {
+        username = ''; // no account yet
+        phase = 'setup';
+      } else {
+        bootError = e.message;
+        phase = 'loading'; // shows the error and "Try again"
+      }
     }
     // A setup link opened again after the setup.
     if (phase !== 'setup' && router.path === '/setup') navigate('/', { replace: true });
@@ -84,18 +89,13 @@
     };
   });
 
-  function onlogin(name) {
+  async function onlogin(name) {
     username = name;
     forgetUpdate();
-    api
-      .me()
-      .then((me) => {
-        if (panelIsStale(version, me.version)) location.reload();
-        else version = me.version || '';
-      })
-      .catch(() => {});
     expired = false;
-    phase = 'app';
+    const before = version;
+    await boot();
+    if (panelIsStale(before, version)) location.reload();
   }
 
   async function logout() {
@@ -176,7 +176,10 @@
     {/if}
   </div>
 {:else if phase === 'setup'}
-  <Setup onready={boot} />
+  <!-- A new component once the account exists: the password is gone from memory. -->
+  {#key username}
+    <Setup account={username} onready={boot} />
+  {/key}
 {:else if phase === 'login'}
   <Login {onlogin} {expired} />
 {:else}

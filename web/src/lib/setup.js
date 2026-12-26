@@ -21,10 +21,14 @@ export function accountError({ username, password, repeat }) {
   return '';
 }
 
-// defaultAccess is the preselected answer to "also over Tailscale?". Someone
-// who opened the setup over Tailscale would otherwise lock themselves out.
-export function defaultAccess({ tailscaleFlag, viaTailscale }) {
-  return tailscaleFlag ?? Boolean(viaTailscale);
+// passwordStrength describes a new password: level 0 (empty) to 3 (strong).
+export function passwordStrength(password) {
+  const n = [...password].length;
+  if (!n) return { level: 0, text: `At least ${MIN_PASSWORD} characters.` };
+  if (n < MIN_PASSWORD) return { level: 1, text: `Too short: ${n} of ${MIN_PASSWORD} characters.` };
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/].filter((r) => r.test(password)).length;
+  if (n >= 14 || kinds >= 3) return { level: 3, text: 'Strong password.' };
+  return { level: 2, text: 'Good enough. A longer one is stronger.' };
 }
 
 export function engineView(engine) {
@@ -45,12 +49,13 @@ function isLocalhost(url) {
 }
 
 // waitForPanel polls until the normal server answers: it wants a login (401),
-// while the setup answers 409 or 503 and a restarting server not at all.
-export async function waitForPanel(me, { tries = 60, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+// while the setup answers 409 or 503 and a restarting server not at all. With
+// fresh, an answer to the current session is still the server that is stopping.
+export async function waitForPanel(me, { fresh = false, tries = 60, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   for (let i = 0; i < tries; i++) {
     try {
       await me();
-      return true;
+      if (!fresh) return true;
     } catch (e) {
       if (e.status === 401) return true;
     }

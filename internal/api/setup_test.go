@@ -1,8 +1,6 @@
 package api
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,14 +9,12 @@ import (
 	"testing/fstest"
 
 	"github.com/hundajejlols/macharbor/internal/auth"
-	"github.com/hundajejlols/macharbor/internal/engine"
 )
 
 type setupFix struct {
 	*Setup
-	path    string
-	saved   []bool
-	started int
+	path  string
+	saved []bool
 }
 
 func newSetupFix(t *testing.T, mod func(*SetupOptions)) *setupFix {
@@ -26,13 +22,8 @@ func newSetupFix(t *testing.T, mod func(*SetupOptions)) *setupFix {
 	f := &setupFix{path: filepath.Join(t.TempDir(), "admin.json")}
 	opts := SetupOptions{
 		AuthPath: f.path,
-		Engine: func(context.Context) engine.EngineStatus {
-			return engine.EngineStatus{Engine: "orbstack", Available: true}
-		},
-		URLs:      func() []SetupURL { return []SetupURL{{URL: "https://Mac.local:8443"}} },
-		Save:      func(ts bool) error { f.saved = append(f.saved, ts); return nil },
-		Autostart: func() error { f.started++; return nil },
-		Static:    fstest.MapFS{"index.html": {Data: []byte("panel")}},
+		Save:     func(ts bool) error { f.saved = append(f.saved, ts); return nil },
+		Static:   fstest.MapFS{"index.html": {Data: []byte("panel")}},
 	}
 	if mod != nil {
 		mod(&opts)
@@ -52,16 +43,16 @@ func (f *setupFix) call(method, path, code, body string) *httptest.ResponseRecor
 	return rec
 }
 
-func (f *setupFix) finished() (SetupResult, bool) {
+func (f *setupFix) finished() bool {
 	select {
-	case r := <-f.Done():
-		return r, true
+	case <-f.Done():
+		return true
 	default:
-		return SetupResult{}, false
+		return false
 	}
 }
 
-const goodSetup = `{"username":" admin ","password":"correct-horse-1","allowTailscale":true,"autostart":true}`
+const goodSetup = `{"username":" admin ","password":"correct-horse-1"}`
 
 func TestSetupNeedsTheCode(t *testing.T) {
 	f := newSetupFix(t, nil)
@@ -87,96 +78,78 @@ func TestSetupCodeIsRandomAndForgiving(t *testing.T) {
 		t.Fatal(f.Code())
 	}
 	typed := " " + strings.ToUpper(strings.ReplaceAll(f.Code(), "-", " "))
-	if rec := f.call("GET", "/api/setup", typed, ""); rec.Code != 200 {
+	if rec := f.call("GET", "/api/setup", typed, ""); rec.Code != 204 {
 		t.Fatal(rec.Code)
 	}
 }
 
-func TestSetupState(t *testing.T) {
-	flag := true
-	f := newSetupFix(t, func(o *SetupOptions) { o.TailscaleFlag = &flag; o.Managed = true })
-	rec := f.call("GET", "/api/setup", f.Code(), "")
-	var got struct {
-		Engine        engine.EngineStatus `json:"engine"`
-		URLs          []SetupURL          `json:"urls"`
-		TailscaleFlag *bool               `json:"tailscaleFlag"`
-		ViaTailscale  bool                `json:"viaTailscale"`
-		Managed       bool                `json:"managed"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.Engine.Available || len(got.URLs) != 1 || got.TailscaleFlag == nil || !*got.TailscaleFlag || got.ViaTailscale || !got.Managed {
-		t.Fatalf("%+v", got)
-	}
-	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Security-Policy") == "" {
-		t.Fatal(rec.Header())
-	}
-}
-
-func TestSetupFinish(t *testing.T) {
+func TestSetupAccount(t *testing.T) {
 	f := newSetupFix(t, nil)
+	rec := f.call("GET", "/api/setup", f.Code(), "")
+	if rec.Code != 204 || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Security-Policy") == "" {
+		t.Fatal(rec.Code, rec.Header())
+	}
 	if rec := f.call("POST", "/api/setup", f.Code(), goodSetup); rec.Code != 204 {
 		t.Fatal(rec.Code, rec.Body)
 	}
-	r, ok := f.finished()
-	if !ok || !r.Autostart || f.started != 1 || len(f.saved) != 1 || !f.saved[0] {
-		t.Fatalf("%v %+v %d %v", ok, r, f.started, f.saved)
+	if !f.finished() || len(f.saved) != 1 || f.saved[0] {
+		t.Fatal(f.saved)
 	}
 	st, err := auth.OpenStore(f.path)
 	if err != nil || !st.Check("admin", "correct-horse-1") {
 		t.Fatal("password not stored", err)
 	}
 	// The code is spent.
-	if rec := f.call("POST", "/api/setup", f.Code(), goodSetup); rec.Code != 503 {
-		t.Fatal(rec.Code)
+	for _, method := range []string{"GET", "POST"} {
+		if rec := f.call(method, "/api/setup", f.Code(), goodSetup); rec.Code != 503 {
+			t.Fatal(method, rec.Code)
+		}
 	}
-	if rec := f.call("GET", "/api/setup", f.Code(), ""); rec.Code != 503 {
-		t.Fatal(rec.Code)
+}
+
+// Someone who came over Tailscale must still reach the panel for the next steps.
+func TestSetupKeepsTailscaleForWhoCameOverIt(t *testing.T) {
+	f := newSetupFix(t, nil)
+	req := httptest.NewRequest("POST", "/api/setup", strings.NewReader(goodSetup))
+	req.Header.Set("X-Setup-Code", f.Code())
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "100.64.0.9:1234"
+	rec := httptest.NewRecorder()
+	f.ServeHTTP(rec, req)
+	if rec.Code != 204 || len(f.saved) != 1 || !f.saved[0] {
+		t.Fatal(rec.Code, f.saved)
 	}
 }
 
 func TestSetupRejectsWithoutChanges(t *testing.T) {
 	for name, body := range map[string]string{
-		"short password": `{"username":"admin","password":"short","allowTailscale":false,"autostart":true}`,
-		"blank user":     `{"username":"  ","password":"correct-horse-1","allowTailscale":false,"autostart":true}`,
+		"short password": `{"username":"admin","password":"short"}`,
+		"blank user":     `{"username":"  ","password":"correct-horse-1"}`,
 		"unknown field":  `{"username":"admin","password":"correct-horse-1","x":1}`,
 	} {
 		f := newSetupFix(t, nil)
 		if rec := f.call("POST", "/api/setup", f.Code(), body); rec.Code != 400 {
 			t.Errorf("%s: %d", name, rec.Code)
 		}
-		if _, ok := f.finished(); ok || f.started != 0 || len(f.saved) != 0 {
+		if f.finished() || len(f.saved) != 0 {
 			t.Errorf("%s: something was saved", name)
 		}
 	}
 }
 
-func TestSetupAutostartErrorCanBeRetried(t *testing.T) {
-	f := newSetupFix(t, func(o *SetupOptions) { o.Autostart = func() error { return errors.New("read-only folder") } })
+func TestSetupSaveErrorCanBeRetried(t *testing.T) {
+	err := errors.New("read-only folder")
+	f := newSetupFix(t, func(o *SetupOptions) { o.Save = func(bool) error { return err } })
 	rec := f.call("POST", "/api/setup", f.Code(), goodSetup)
 	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "read-only folder") {
 		t.Fatal(rec.Code, rec.Body)
 	}
-	if st, _ := auth.OpenStore(f.path); st.Configured() {
-		t.Fatal("password stored although setup failed")
+	if st, _ := auth.OpenStore(f.path); st.Configured() || f.finished() {
+		t.Fatal("password stored although the setup failed")
 	}
-	if rec := f.call("POST", "/api/setup", f.Code(), strings.Replace(goodSetup, `"autostart":true`, `"autostart":false`, 1)); rec.Code != 204 {
-		t.Fatal(rec.Code, rec.Body)
-	}
-	if r, ok := f.finished(); !ok || r.Autostart {
-		t.Fatal(r, ok)
-	}
-}
-
-// Under launchd the agent already exists; it must not be replaced.
-func TestSetupManagedIgnoresAutostart(t *testing.T) {
-	f := newSetupFix(t, func(o *SetupOptions) { o.Managed = true })
+	err = nil
 	if rec := f.call("POST", "/api/setup", f.Code(), goodSetup); rec.Code != 204 {
-		t.Fatal(rec.Code)
-	}
-	if r, _ := f.finished(); r.Autostart || f.started != 0 {
-		t.Fatal(r, f.started)
+		t.Fatal(rec.Code, rec.Body)
 	}
 }
 

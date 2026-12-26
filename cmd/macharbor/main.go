@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -137,6 +138,21 @@ func resolvedExecutable() (string, error) {
 // restart into an update; then it returns exitUpdateRestart. onListen, when
 // non-nil, is called with the bound address once the listener is open.
 func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(addr string)) int {
+	code := serveOnce(ctx, args, errw, onListen)
+	if code != exitHandOver {
+		return code
+	}
+	if handOver(ctx, args, errw) {
+		return 0
+	}
+	return serveOnce(ctx, args, errw, onListen)
+}
+
+// exitHandOver is what serveOnce returns when the setup asked for the start at
+// login: the port is free, and launchd can start the server.
+const exitHandOver = -1
+
+func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func(addr string)) int {
 	cfg := config.Default()
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -173,29 +189,24 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		}
 	})
 	if !store.Configured() {
-		res, code := runSetup(ctx, cfg, setupParams{
-			settingsPath:  settingsPath,
-			tailscaleFlag: tailscaleFlag,
-			serveArgs:     args,
-		}, errw, onListen)
-		if res == nil {
+		ok, code := runSetup(ctx, cfg, setupParams{settingsPath: settingsPath, tailscaleFlag: tailscaleFlag}, errw, onListen)
+		if !ok {
 			return code
-		}
-		if res.Autostart && handOver(ctx, args, errw) {
-			return 0
 		}
 		if store, err = auth.OpenStore(filepath.Join(cfg.DataDir, "admin.json")); err != nil {
 			fmt.Fprintln(errw, "Error:", err)
 			return 1
 		}
 	}
-	if tailscaleFlag == nil {
-		settings, err := config.LoadSettings(settingsPath)
-		if err != nil {
-			fmt.Fprintln(errw, "Error:", err)
-			return 1
-		}
-		*allowTailscale = settings.AllowTailscale
+	settings, err := config.LoadSettings(settingsPath)
+	if err != nil {
+		fmt.Fprintln(errw, "Error:", err)
+		return 1
+	}
+	var tailscale atomic.Bool // the setup can change it while the server runs
+	tailscale.Store(settings.AllowTailscale)
+	if tailscaleFlag != nil {
+		tailscale.Store(*tailscaleFlag)
 	}
 	logins, err := consolelogin.Open(filepath.Join(cfg.DataDir, "console-logins.json"))
 	if err != nil {
@@ -269,6 +280,33 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		defer func() { stopUpdate(); runner.Wait() }()
 		updateSource = runner
 	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		fmt.Fprintln(errw, "Error:", err)
+		return 1
+	}
+	handedOver := make(chan struct{}) // closed when the setup asked for the start at login
+	var firstRun *api.FirstRun
+	if settings.SetupPending {
+		firstRun = &api.FirstRun{
+			Engine:         orbstackStatus(cfg),
+			URLs:           func() []api.SetupURL { return panelURLs(ln.Addr().String(), mdns, interfaceIPs()) },
+			TailscaleFlag:  tailscaleFlag,
+			AllowTailscale: tailscale.Load,
+			Managed:        underLaunchd(os.Getenv("XPC_SERVICE_NAME"), os.Getppid()),
+			Autostart:      func() error { return writeAgent(args) },
+			Save: func(allow bool) error {
+				if err := config.SaveSettings(settingsPath, config.Settings{AllowTailscale: allow}); err != nil {
+					return err
+				}
+				if tailscaleFlag == nil {
+					tailscale.Store(allow)
+				}
+				return nil
+			},
+			HandOver: func() { close(handedOver) },
+		}
+	}
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
 		Version:       version,
 		Host:          sampler,
@@ -289,7 +327,8 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		Update:        updateSource,
 		Backups:       backups,
 		Tasks:         tasks,
-	}), netx.LocalPrefixes(), *allowTailscale)
+		FirstRun:      firstRun,
+	}), netx.LocalPrefixes(), tailscale.Load)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
@@ -304,18 +343,13 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		WriteTimeout:      0, // SSE and long creates
 		MaxHeaderBytes:    64 << 10,
 	}
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		fmt.Fprintln(errw, "Error:", err)
-		return 1
-	}
 
 	if onListen != nil {
 		onListen(ln.Addr().String())
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	slog.Info("MacHarbor listening", "url", "https://"+displayHost(mdns)+":"+port)
-	if *allowTailscale {
+	if tailscale.Load() {
 		for _, ip := range netx.TailscaleAddrs(interfaceIPs()) {
 			if ip.Is4() {
 				slog.Info("Tailscale access enabled", "url", "https://"+ip.String()+":"+port)
@@ -375,6 +409,8 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	case <-updated:
 		slog.Info("restarting to finish the update")
 		exitCode = exitUpdateRestart
+	case <-handedOver:
+		exitCode = exitHandOver
 	case <-ctx.Done():
 	}
 	// Cancelling the base context ends long-lived requests (SSE streams of
@@ -408,7 +444,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		slog.Warn("shutdown timed out, closing connections", "err", err)
 		_ = srv.Close()
 	}
-	if ctx.Err() != nil { // the user's own stop wins over the restart
+	if ctx.Err() != nil { // the user's own stop wins over the restart and the hand-over
 		return 0
 	}
 	return exitCode

@@ -88,9 +88,12 @@ export const api = {
       setCsrf('');
     }
   },
-  // First-run setup; code is the one from the link in the terminal.
+  // First-run setup: the account, with the code from the link in the terminal,
+  // then the rest while logged in.
   setup: (code) => request('GET', '/api/setup', undefined, { headers: { 'X-Setup-Code': headerValue(code) } }),
-  finishSetup: (code, choices) => request('POST', '/api/setup', choices, { headers: { 'X-Setup-Code': headerValue(code) } }),
+  createAccount: (code, account) => request('POST', '/api/setup', account, { headers: { 'X-Setup-Code': headerValue(code) } }),
+  firstRun: () => request('GET', '/api/first-run'),
+  finishFirstRun: (choices) => request('POST', '/api/first-run', choices),
   workloads: () => request('GET', '/api/workloads'),
   action: (id, action) => request('POST', workloadPath(id, action)),
   projectAction: (name, action) => request('POST', `/api/projects/${encodeURIComponent(name)}/${action}`),

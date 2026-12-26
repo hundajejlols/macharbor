@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
+func no() bool { return false }
+
 func TestLANOnly(t *testing.T) {
-	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, false)
+	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, no)
 	cases := map[string]int{
 		"192.168.1.5:1234":         200,
 		"10.1.2.3:1":               200,
@@ -61,7 +63,7 @@ func TestLANOnly(t *testing.T) {
 }
 
 func TestLANOnlyIgnoresForwardedFor(t *testing.T) {
-	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, false)
+	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, no)
 	req := httptest.NewRequest("GET", "/", nil)
 	req.RemoteAddr = "8.8.8.8:1234"
 	req.Header.Set("X-Forwarded-For", "192.168.1.5")
@@ -89,7 +91,7 @@ func TestLANOnlyAllowsOnLinkGlobalPrefix(t *testing.T) {
 			netip.MustParsePrefix("100.64.0.0/10"),
 		}
 	}
-	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), local, false)
+	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), local, no)
 	cases := map[string]int{
 		"[2001:db8:1:2:aaaa:bbbb:cccc:dddd]:1": 200, // same /64 as a local interface
 		"[2001:db8:1:3::1]:1":                  403, // neighbouring /64
@@ -163,7 +165,7 @@ func TestCachedPrefixesRefreshesAtMostEvery30s(t *testing.T) {
 }
 
 func TestLANOnlyTailscaleDisabledMessage(t *testing.T) {
-	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, false)
+	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, no)
 	tsMsg := `{"error":"Tailscale access is disabled. Start macharbor with --allow-tailscale."}` + "\n"
 	lanMsg := `{"error":"Access is limited to the local network"}` + "\n"
 	for addr, wantBody := range map[string]string{
@@ -182,7 +184,7 @@ func TestLANOnlyTailscaleDisabledMessage(t *testing.T) {
 }
 
 func TestLANOnlyTailscaleAllowed(t *testing.T) {
-	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, true)
+	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, func() bool { return true })
 	for addr, want := range map[string]int{
 		"100.101.102.103:1":     200,
 		"[fd7a:115c:a1e0::5]:1": 200,
@@ -206,5 +208,16 @@ func TestTailscaleAddrs(t *testing.T) {
 	got := TailscaleAddrs(in)
 	if len(got) != 2 || got[0].String() != "100.101.102.103" || got[1].String() != "fd7a:115c:a1e0::5" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestLANOnlyFollowsTheChoice(t *testing.T) {
+	allowed := false
+	h := LANOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil, func() bool { return allowed })
+	for _, want := range []int{403, 200, 403} {
+		allowed = want == 200
+		if got := status(h, "100.64.0.9:1"); got != want {
+			t.Fatalf("allowed=%v: %d", allowed, got)
+		}
 	}
 }

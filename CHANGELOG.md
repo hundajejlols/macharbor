@@ -6,6 +6,10 @@ things.
 
 ## [Unreleased]
 
+- **First-run setup:** your account is saved in the first step and you are logged in at
+  once. If you close or reload the page, log in and go on where the rest of the setup
+  waits. The access choice works without a restart, and the page shows how strong your
+  password is.
 - **macOS permissions survive updates:** releases are now signed with the same
   certificate every time, so macOS keeps the permissions you gave MacHarbor, such as
   access to a backup folder. It asks one last time after the update to this version.

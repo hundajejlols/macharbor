@@ -13,6 +13,9 @@ import (
 // win over them.
 type Settings struct {
 	AllowTailscale bool `json:"allowTailscale"`
+	// SetupPending means that the account exists but the user has not finished
+	// the rest of the setup.
+	SetupPending bool `json:"setupPending,omitempty"`
 }
 
 // LoadSettings reads path; a missing file means the defaults.

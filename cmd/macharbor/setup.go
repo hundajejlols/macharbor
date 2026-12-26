@@ -68,7 +68,6 @@ func openInBrowser(ctx context.Context, url string) {
 type setupParams struct {
 	settingsPath  string
 	tailscaleFlag *bool
-	serveArgs     []string
 }
 
 // panelURLs lists the addresses of the panel for a listener bound to addr,
@@ -95,41 +94,32 @@ func panelURLs(addr, mdns string, ips []netip.Addr) []api.SetupURL {
 	return out
 }
 
-// runSetup serves the first-run setup until it is finished; the port is free
-// again when it returns. A nil result means that serve must exit with code.
-func runSetup(ctx context.Context, cfg config.Config, p setupParams, errw io.Writer, onListen func(string)) (res *api.SetupResult, code int) {
+// runSetup serves the first step of the setup until the account exists; the
+// port is free again when it returns. When ok is false, serve must exit with
+// code.
+func runSetup(ctx context.Context, cfg config.Config, p setupParams, errw io.Writer, onListen func(string)) (ok bool, code int) {
 	cert, mdns, err := serverCert(ctx, cfg.DataDir)
 	if err != nil {
 		fmt.Fprintln(errw, "Certificate error:", err)
-		return nil, 1
+		return false, 1
 	}
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		fmt.Fprintln(errw, "Error:", err)
-		return nil, 1
+		return false, 1
 	}
 	addr := ln.Addr().String()
-	urls := func() []api.SetupURL { return panelURLs(addr, mdns, interfaceIPs()) }
 	setup := api.NewSetup(api.SetupOptions{
 		AuthPath: filepath.Join(cfg.DataDir, "admin.json"),
-		Engine: func(ctx context.Context) engine.EngineStatus {
-			c := cfg
-			c.ResolveBins() // each time: OrbStack may be installed meanwhile
-			return orbstack.New(execx.OSRunner{}, c.DockerBin, c.OrbBin, "").Status(ctx)
-		},
-		URLs:          urls,
-		TailscaleFlag: p.tailscaleFlag,
-		Managed:       underLaunchd(os.Getenv("XPC_SERVICE_NAME"), os.Getppid()),
 		Save: func(allow bool) error {
-			return config.SaveSettings(p.settingsPath, config.Settings{AllowTailscale: allow})
+			return config.SaveSettings(p.settingsPath, config.Settings{AllowTailscale: allow, SetupPending: true})
 		},
-		Autostart: func() error { return writeAgent(p.serveArgs) },
 	})
 	// The code protects the setup, so it may be opened over Tailscale before
 	// the user has chosen, unless the flag says no.
 	tailscale := p.tailscaleFlag == nil || *p.tailscaleFlag
 	srv := &http.Server{
-		Handler:           netx.LANOnly(setup, netx.LocalPrefixes(), tailscale),
+		Handler:           netx.LANOnly(setup, netx.LocalPrefixes(), func() bool { return tailscale }),
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -141,7 +131,7 @@ func runSetup(ctx context.Context, cfg config.Config, p setupParams, errw io.Wri
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ServeTLS(ln, "", "") }()
 
-	list := urls()
+	list := panelURLs(addr, mdns, interfaceIPs())
 	printSetupLinks(errw, list, setup.Code(), tailscale)
 	if onListen != nil {
 		onListen(addr)
@@ -156,9 +146,9 @@ func runSetup(ctx context.Context, cfg config.Config, p setupParams, errw io.Wri
 	select {
 	case err := <-errc:
 		fmt.Fprintln(errw, "Server error:", err)
-		return nil, 1
-	case r := <-setup.Done():
-		res = &r
+		return false, 1
+	case <-setup.Done():
+		ok = true
 	case <-ctx.Done():
 	}
 	shCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -166,7 +156,7 @@ func runSetup(ctx context.Context, cfg config.Config, p setupParams, errw io.Wri
 	if err := srv.Shutdown(shCtx); err != nil {
 		_ = srv.Close()
 	}
-	return res, 0
+	return ok, 0
 }
 
 func printSetupLinks(w io.Writer, urls []api.SetupURL, code string, tailscale bool) {
@@ -182,6 +172,15 @@ func printSetupLinks(w io.Writer, urls []api.SetupURL, code string, tailscale bo
 		fmt.Fprintf(w, "  %s/setup#%s%s\n", u.URL, code, note)
 	}
 	fmt.Fprint(w, "\nThe links contain a one-time code: whoever has it can take over the setup, so\ndo not share them. The browser warns once about the certificate, because\nMacHarbor signs its own.\n\n")
+}
+
+// orbstackStatus looks for OrbStack each time: it may be installed meanwhile.
+func orbstackStatus(cfg config.Config) func(context.Context) engine.EngineStatus {
+	return func(ctx context.Context) engine.EngineStatus {
+		c := cfg
+		c.ResolveBins()
+		return orbstack.New(execx.OSRunner{}, c.DockerBin, c.OrbBin, "").Status(ctx)
+	}
 }
 
 // handOver starts the launchd agent that the setup has written. False means

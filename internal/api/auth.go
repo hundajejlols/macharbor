@@ -148,7 +148,12 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	a := current(r)
-	writeJSON(w, http.StatusOK, map[string]string{"username": a.session.Username, "csrf": a.session.CSRF, "version": s.opts.Version})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"username":     a.session.Username,
+		"csrf":         a.session.CSRF,
+		"version":      s.opts.Version,
+		"setupPending": s.opts.FirstRun.pending(),
+	})
 }
 
 // checkLimited runs the bcrypt check holding a global slot for just that

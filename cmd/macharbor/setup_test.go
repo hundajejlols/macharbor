@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"io"
+	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -47,13 +48,14 @@ type setupRun struct {
 	done   chan int
 	stop   context.CancelFunc
 	client *http.Client
+	csrf   string
 }
 
 // startSetup runs serve in an empty data folder with the browser and the
 // launchd agent replaced.
 func startSetup(t *testing.T, agentStarts bool, extra ...string) (*setupRun, *[]string) {
 	t.Helper()
-	r := &setupRun{t: t, dir: t.TempDir(), opened: make(chan string, 1), addrs: make(chan string, 2), done: make(chan int, 1)}
+	r := &setupRun{t: t, dir: t.TempDir(), opened: make(chan string, 1), addrs: make(chan string, 3), done: make(chan int, 1)}
 	var agentCalls []string
 	oldOpen, oldWrite, oldStart := openBrowser, writeAgent, startAgent
 	openBrowser = func(_ context.Context, url string) { r.opened <- url }
@@ -81,7 +83,8 @@ func startSetup(t *testing.T, agentStarts bool, extra ...string) (*setupRun, *[]
 		<-ended
 		openBrowser, writeAgent, startAgent = oldOpen, oldWrite, oldStart
 	})
-	r.client = &http.Client{Transport: &http.Transport{
+	jar, _ := cookiejar.New(nil)
+	r.client = &http.Client{Jar: jar, Transport: &http.Transport{
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
 		DisableKeepAlives: true,
 	}}
@@ -120,12 +123,18 @@ func (r *setupRun) send(method, url, code, body string) int {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Setup-Code", code)
+	req.Header.Set("X-CSRF-Token", r.csrf)
 	resp, err := r.client.Do(req)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	var answer struct {
+		CSRF string `json:"csrf"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&answer) == nil && answer.CSRF != "" {
+		r.csrf = answer.CSRF
+	}
 	return resp.StatusCode
 }
 
@@ -140,7 +149,31 @@ func (r *setupRun) code() string {
 	return m[1]
 }
 
-const setupBody = `{"username":"admin","password":"correct-horse-battery","allowTailscale":true,"autostart":AUTO}`
+const account = `{"username":"admin","password":"correct-horse-battery"}`
+
+// createAccount does the first step and logs in to the normal server, whose
+// address it returns.
+func (r *setupRun) createAccount() string {
+	r.t.Helper()
+	base := "https://" + r.addr()
+	if got := r.send("POST", base+"/api/setup", r.code(), account); got != http.StatusNoContent {
+		r.t.Fatal(got)
+	}
+	base = "https://" + r.addr()
+	if got := r.send("POST", base+"/api/login", "", account); got != http.StatusOK {
+		r.t.Fatal(got)
+	}
+	return base
+}
+
+func (r *setupRun) settings() config.Settings {
+	r.t.Helper()
+	s, err := config.LoadSettings(filepath.Join(r.dir, "settings.json"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return s
+}
 
 func TestServeSetupThenNormalServer(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "")
@@ -158,19 +191,28 @@ func TestServeSetupThenNormalServer(t *testing.T) {
 	if got := r.send("GET", base+"/api/me", "", ""); got != http.StatusConflict {
 		t.Fatal(got)
 	}
-	if got := r.send("POST", base+"/api/setup", code, strings.Replace(setupBody, "AUTO", "false", 1)); got != http.StatusNoContent {
+	if got := r.send("POST", base+"/api/setup", code, account); got != http.StatusNoContent {
 		t.Fatal(got)
 	}
 	base = "https://" + r.addr() // the normal server
 	if got := r.send("GET", base+"/api/me", "", ""); got != http.StatusUnauthorized {
 		t.Fatal(got)
 	}
-	if got := r.send("POST", base+"/api/login", "", `{"username":"admin","password":"correct-horse-battery"}`); got != http.StatusOK {
+	if s := r.settings(); !s.SetupPending || s.AllowTailscale {
+		t.Fatal(s)
+	}
+	if got := r.send("POST", base+"/api/login", "", account); got != http.StatusOK {
 		t.Fatal(got)
 	}
-	s, err := config.LoadSettings(filepath.Join(r.dir, "settings.json"))
-	if err != nil || !s.AllowTailscale {
-		t.Fatal(s, err)
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":true,"autostart":false}`); got != http.StatusNoContent {
+		t.Fatal(got)
+	}
+	if s := r.settings(); s.SetupPending || !s.AllowTailscale {
+		t.Fatal(s)
+	}
+	// The same server and session go on.
+	if got := r.send("GET", base+"/api/me", "", ""); got != http.StatusOK {
+		t.Fatal(got)
 	}
 	if len(*agent) != 0 {
 		t.Fatal(*agent)
@@ -183,8 +225,8 @@ func TestServeSetupThenNormalServer(t *testing.T) {
 
 func TestServeSetupHandsOverToLaunchd(t *testing.T) {
 	r, agent := startSetup(t, true)
-	base := "https://" + r.addr()
-	if got := r.send("POST", base+"/api/setup", r.code(), strings.Replace(setupBody, "AUTO", "true", 1)); got != http.StatusNoContent {
+	base := r.createAccount()
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusNoContent {
 		t.Fatal(got)
 	}
 	if c := r.exit(); c != 0 {
@@ -201,12 +243,16 @@ func TestServeSetupHandsOverToLaunchd(t *testing.T) {
 
 func TestServeSetupKeepsRunningWhenLaunchdRefuses(t *testing.T) {
 	r, _ := startSetup(t, false)
-	base := "https://" + r.addr()
-	if got := r.send("POST", base+"/api/setup", r.code(), strings.Replace(setupBody, "AUTO", "true", 1)); got != http.StatusNoContent {
+	base := r.createAccount()
+	if got := r.send("POST", base+"/api/first-run", "", `{"allowTailscale":false,"autostart":true}`); got != http.StatusNoContent {
 		t.Fatal(got)
 	}
-	if got := r.send("GET", "https://"+r.addr()+"/api/me", "", ""); got != http.StatusUnauthorized {
+	base = "https://" + r.addr()
+	if got := r.send("POST", base+"/api/login", "", account); got != http.StatusOK {
 		t.Fatal(got)
+	}
+	if got := r.send("GET", base+"/api/first-run", "", ""); got != http.StatusConflict {
+		t.Fatal("the setup is asked again:", got)
 	}
 	if !strings.Contains(r.out.String(), "Keep this window open") {
 		t.Fatal(r.out.String())

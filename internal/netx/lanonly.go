@@ -87,13 +87,13 @@ func isLAN(ip netip.Addr, local func() []netip.Prefix) bool {
 // private/link-local ranges, plus any on-link prefix reported by local (the
 // host's own interface prefixes, which covers same-LAN clients using global
 // IPv6 addresses). local may be nil. Tailscale peers (100.64.0.0/10 and
-// fd7a:115c:a1e0::/48) are allowed only when allowTailscale is true; otherwise
-// they get a dedicated 403 message. It looks at RemoteAddr only; proxy headers
+// fd7a:115c:a1e0::/48) are allowed only while allowTailscale, asked on each
+// request, says true; otherwise they get a dedicated 403 message. It looks at RemoteAddr only; proxy headers
 // such as X-Forwarded-For are ignored because any client can forge them.
-func LANOnly(next http.Handler, local func() []netip.Prefix, allowTailscale bool) http.Handler {
+func LANOnly(next http.Handler, local func() []netip.Prefix, allowTailscale func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip, ok := parsePeer(r.RemoteAddr)
-		if ok && (isLAN(ip, local) || (allowTailscale && isTailscale(ip))) {
+		if ok && (isLAN(ip, local) || (isTailscale(ip) && allowTailscale())) {
 			next.ServeHTTP(w, r)
 			return
 		}

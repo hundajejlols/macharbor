@@ -15,11 +15,12 @@ import (
 
 func jsonField(t *testing.T, b []byte, key string) string {
 	t.Helper()
-	var m map[string]string
+	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatalf("body %q: %v", b, err)
 	}
-	return m[key]
+	v, _ := m[key].(string)
+	return v
 }
 
 func TestUnauthenticatedIs401(t *testing.T) {

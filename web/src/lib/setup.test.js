@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountError, codeFromHash, defaultAccess, engineView, panelURLs, waitForPanel } from './setup.js';
+import { accountError, codeFromHash, engineView, panelURLs, passwordStrength, waitForPanel } from './setup.js';
 
 describe('codeFromHash', () => {
   it('takes the code from the link', () => {
@@ -24,14 +24,17 @@ describe('accountError', () => {
   it('needs matching passwords', () => expect(accountError({ ...ok, repeat: 'x' })).toMatch(/do not match/));
 });
 
-describe('defaultAccess', () => {
-  it('is the home network only', () => expect(defaultAccess({ viaTailscale: false, tailscaleFlag: null })).toBe(false));
-  it('keeps Tailscale for someone who came over it', () =>
-    expect(defaultAccess({ viaTailscale: true, tailscaleFlag: null })).toBe(true));
-  it('follows the flag', () => {
-    expect(defaultAccess({ viaTailscale: false, tailscaleFlag: true })).toBe(true);
-    expect(defaultAccess({ viaTailscale: false, tailscaleFlag: false })).toBe(false);
+describe('passwordStrength', () => {
+  const level = (p) => passwordStrength(p).level;
+  it('counts characters and kinds of characters', () => {
+    expect(level('')).toBe(0);
+    expect(level('Short-1')).toBe(1);
+    expect(level('onlyletters')).toBe(2);
+    expect(level('Letters-and-1')).toBe(3);
+    expect(level('fourteenletter')).toBe(3);
+    expect(level('😀'.repeat(5))).toBe(1); // as the server counts
   });
+  it('says how much is missing', () => expect(passwordStrength('Short-1').text).toBe('Too short: 7 of 10 characters.'));
 });
 
 describe('engineView', () => {
@@ -65,6 +68,10 @@ describe('waitForPanel', () => {
   const sleep = async () => {};
   it('waits through the setup, the restart and the closed port', async () => {
     expect(await waitForPanel(answers(503, 0, 0, 409, 401), { sleep })).toBe(true);
+  });
+  it('waits for the next server when this one stops', async () => {
+    expect(await waitForPanel(answers(200, 200, 0, 401), { sleep, fresh: true })).toBe(true);
+    expect(await waitForPanel(answers(200), { sleep, fresh: true, tries: 3 })).toBe(false);
   });
   it('gives up', async () => {
     expect(await waitForPanel(answers(0), { sleep, tries: 3 })).toBe(false);

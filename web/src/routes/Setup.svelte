@@ -1,12 +1,13 @@
 <script>
   import Logo from '../components/Logo.svelte';
-  // First-run setup: account, OrbStack, access, start at login. Everything is
-  // sent at the end, so leaving the page earlier changes nothing.
-  import { tick } from 'svelte';
+  // First-run setup. The account is saved at once; the other steps belong to
+  // the logged-in panel, so after a reload the user logs in and goes on.
+  import { tick, untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { accountError, codeFromHash, defaultAccess, engineView, panelURLs, waitForPanel } from '../lib/setup.js';
+  import { accountError, codeFromHash, engineView, panelURLs, passwordStrength, waitForPanel } from '../lib/setup.js';
 
-  let { onready } = $props();
+  // account: who is logged in, '' before the first step.
+  let { account, onready } = $props();
 
   const steps = ['Account', 'OrbStack', 'Access', 'Start'];
   const RECHECK_MS = 4000;
@@ -15,34 +16,78 @@
   let code = $state(codeFromHash(location.hash));
   if (location.hash) history.replaceState(null, '', location.pathname);
 
-  let info = $state(null); // answer of GET /api/setup
+  let codeOk = $state(false);
+  let info = $state(null); // answer of GET /api/first-run
   let step = $state(0); // 0..3, then 4 = done
   let error = $state('');
+  let notice = $state(''); // while the server starts
   let busy = $state(false);
   let username = $state('admin');
   let password = $state('');
   let repeat = $state('');
   let tailscale = $state(false);
   let autostart = $state(true);
-  let panel = $state('waiting'); // waiting | ready | silent
+  let panel = $state('waiting'); // waiting | ready | silent | away
   let heading = $state(null);
 
+  const strength = $derived(passwordStrength(password));
   const engine = $derived(engineView(info?.engine));
   const hasTailscale = $derived(Boolean(info?.urls.some((u) => u.tailscale)));
 
-  async function connect() {
+  async function checkCode() {
     busy = true;
     error = '';
     try {
-      info = await api.setup(code);
-      tailscale = defaultAccess(info);
+      await api.setup(code);
+      codeOk = true;
     } catch (e) {
       error = e.status === 403 ? 'This setup code is not valid. Copy the link from the terminal again.' : e.message;
     } finally {
       busy = false;
     }
   }
-  if (code) connect();
+
+  async function createAccount() {
+    busy = true;
+    error = '';
+    try {
+      await api.createAccount(code, { username: username.trim(), password });
+      notice = 'Your account is ready. Starting MacHarbor…';
+    } catch (e) {
+      error = e.message;
+      busy = false;
+      return;
+    }
+    // The account exists. Whatever happens now, the app finds out how to go on:
+    // the next step, the login screen, or an error with "Try again".
+    try {
+      if (await waitForPanel(() => api.me())) await api.login(username.trim(), password);
+    } catch {
+      // the user logs in by hand
+    }
+    onready();
+  }
+
+  // The steps after the account.
+  async function loadSteps() {
+    error = '';
+    try {
+      info = await api.firstRun();
+      tailscale = info.tailscaleFlag ?? info.allowTailscale;
+      await go(1);
+    } catch (e) {
+      stepError(e);
+    }
+  }
+
+  // The session ended (401) or another tab finished the setup (409).
+  function stepError(e) {
+    if (e.status === 401 || e.status === 409) onready();
+    else error = e.message;
+  }
+
+  if (untrack(() => account)) loadSteps();
+  else if (code) checkCode();
 
   // OrbStack may be installed or started while its step is open.
   $effect(() => {
@@ -51,10 +96,12 @@
     let timer;
     const check = async () => {
       try {
-        const next = await api.setup(code);
+        const next = await api.firstRun();
         if (!stopped) info = next;
-      } catch {
-        // the next round tries again
+      } catch (e) {
+        // the next round tries again, but not without a session or
+        // after another tab finished the setup
+        if (!stopped && (e.status === 401 || e.status === 409)) return onready();
       }
       if (!stopped) timer = setTimeout(check, RECHECK_MS);
     };
@@ -75,16 +122,15 @@
   function next(e) {
     e.preventDefault();
     if (busy) return;
-    if (!info) {
+    if (account && !info) {
+      loadSteps();
+    } else if (step === 0 && !codeOk) {
       code = code.trim();
-      connect();
-      return;
-    }
-    if (step === 0) {
+      checkCode();
+    } else if (step === 0) {
       error = accountError({ username, password, repeat });
-      if (error) return;
-    }
-    if (step < 3) go(step + 1);
+      if (!error) createAccount();
+    } else if (step < 3) go(step + 1);
     else finish();
   }
 
@@ -92,16 +138,21 @@
     busy = true;
     error = '';
     try {
-      await api.finishSetup(code, { username: username.trim(), password, allowTailscale: tailscale, autostart });
+      await api.finishFirstRun({ allowTailscale: tailscale, autostart });
     } catch (e) {
-      error = e.message;
+      stepError(e);
       return;
     } finally {
       busy = false;
     }
-    password = repeat = code = '';
     await go(4);
-    panel = (await waitForPanel(() => api.me())) ? 'ready' : 'silent';
+    if (info.viaTailscale && !tailscale) {
+      panel = 'away'; // this device has just lost access
+      return;
+    }
+    // With the start at login another server takes over, and it wants a login.
+    const fresh = autostart && !info.managed;
+    panel = (await waitForPanel(() => api.me(), { fresh })) ? 'ready' : 'silent';
   }
 </script>
 
@@ -112,7 +163,7 @@
       <h1 id="setup-title">Welcome to MacHarbor</h1>
     </div>
 
-    {#if info}
+    {#if info || codeOk}
       <ol class="steps" aria-label="Setup steps">
         {#each steps as name, i (name)}
           <li class:now={i === step} class:past={i < step} aria-current={i === step ? 'step' : undefined}>
@@ -123,7 +174,9 @@
     {/if}
 
     <div class="bd">
-      {#if !info}
+      {#if account && !info}
+        <p class="sub" role="status">{error ? 'The setup could not be loaded.' : 'Loading the setup…'}</p>
+      {:else if step === 0 && !codeOk}
         <h2>Setup code</h2>
         <p class="sub">MacHarbor is running but not set up yet. Open the link that it printed in the terminal, or enter the code from the end of that link.</p>
         <div class="field">
@@ -132,7 +185,7 @@
         </div>
       {:else if step === 0}
         <h2 tabindex="-1" bind:this={heading}>Create your account</h2>
-        <p class="sub">You log in to the panel with it. It is as powerful as your Mac user, so choose a strong password.</p>
+        <p class="sub">You log in to the panel with it. It can do everything your Mac user can, so pick a strong password.</p>
         <div class="field">
           <label for="setup-user">Username</label>
           <input id="setup-user" class="input" bind:value={username} autocomplete="username" autocapitalize="off" spellcheck="false" />
@@ -140,12 +193,14 @@
         <div class="field">
           <label for="setup-pass">Password</label>
           <input id="setup-pass" class="input" type="password" bind:value={password} autocomplete="new-password" aria-describedby="setup-pass-hint" />
-          <span id="setup-pass-hint" class="hint">At least 10 characters.</span>
+          <div class="meter l{strength.level}" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span id="setup-pass-hint" class="hint">{strength.text}</span>
         </div>
         <div class="field">
           <label for="setup-repeat">Repeat password</label>
           <input id="setup-repeat" class="input" type="password" bind:value={repeat} autocomplete="new-password" />
         </div>
+        {#if notice}<p class="hint" role="status">{notice}</p>{/if}
       {:else if step === 1}
         <h2 tabindex="-1" bind:this={heading}>OrbStack</h2>
         <p class="sub">MacHarbor runs containers and Linux machines with the OrbStack app.</p>
@@ -194,12 +249,15 @@
         {/if}
       {:else}
         <h2 tabindex="-1" bind:this={heading}>MacHarbor is ready</h2>
-        <p class="sub">Open the panel at any of these addresses and log in as <strong>{username.trim()}</strong>.</p>
+        <p class="sub">Open the panel at any of these addresses. Your username is <strong>{account}</strong>.</p>
         <ul class="urls">
           {#each panelURLs(info.urls, tailscale) as u (u.url)}
             <li><a href={u.url}>{u.url}</a>{#if u.note}<small>{u.note}</small>{/if}</li>
           {/each}
         </ul>
+        {#if panel === 'away'}
+          <p class="banner" role="status">Tailscale access is off now, so the panel does not open from here. Use a device in your home network.</p>
+        {/if}
         {#if panel === 'silent'}
           <p class="alert" role="alert">The panel does not answer at this address yet. See the messages in the terminal, or try one of the addresses above.</p>
         {/if}
@@ -208,15 +266,17 @@
       {#if error}<p class="alert" role="alert">{error}</p>{/if}
 
       <div class="footer">
-        {#if step > 0 && step < 4}<button class="btn" type="button" disabled={busy} onclick={() => go(step - 1)}>Back</button>{/if}
-        {#if step === 4}
+        {#if step > 1 && step < 4}<button class="btn" type="button" disabled={busy} onclick={() => go(step - 1)}>Back</button>{/if}
+        {#if step === 4 && panel === 'away'}
+          <!-- nothing to open from here -->
+        {:else if step === 4}
           <button class="btn btn-primary" type="button" disabled={panel === 'waiting'} onclick={onready}>
             {#if panel === 'waiting'}<span class="spinner" aria-hidden="true"></span>Starting…{:else}Open panel{/if}
           </button>
         {:else}
-          <button class="btn btn-primary" type="submit" disabled={busy || (!info && !code.trim())}>
+          <button class="btn btn-primary" type="submit" disabled={busy || (!account && !codeOk && step === 0 && !code.trim())}>
             {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-            {#if step === 3}Finish{:else if step === 1 && !engine.ok}Continue without OrbStack{:else}Next{/if}
+            {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if step === 3}Finish{:else if step === 1 && !engine.ok}Continue without OrbStack{:else}Next{/if}
           </button>
         {/if}
       </div>
@@ -306,6 +366,25 @@
   .sub {
     color: var(--text-2);
     font-size: 12.5px;
+  }
+  .meter {
+    display: flex;
+    gap: 4px;
+  }
+  .meter i {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bar-track);
+  }
+  .meter.l1 i:first-child {
+    background: var(--state-warn);
+  }
+  .meter.l2 i:nth-child(-n + 2) {
+    background: var(--accent);
+  }
+  .meter.l3 i {
+    background: var(--state-running);
   }
   .state {
     display: flex;
