@@ -62,3 +62,9 @@ jobs:
         run: make vet
       - name: Go tests
         run: go test -race ./...
+      - name: Code signing scripts
+        run: |
+          for arch in arm64 amd64; do
+            CGO_ENABLED=0 GOARCH=$arch go build -o "$RUNNER_TEMP/macharbor-$arch" ./cmd/macharbor
+          done
+          tools/codesign/test.sh "$RUNNER_TEMP/macharbor-arm64" "$RUNNER_TEMP/macharbor-amd64"

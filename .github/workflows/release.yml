@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   # Tests and builds the release files. It installs npm packages, so it never
-  # sees the signing key; it hands dist/ to the publish job as an artifact.
+  # sees a signing key; it hands dist/ to the next job as an artifact.
   build:
     # Releases are published from the public repository only.
     if: github.repository == 'hundajejlols/macharbor'
@@ -56,15 +56,54 @@ jobs:
           (cd dist && shasum -a 256 macharbor-* > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
+          name: dist-unsigned
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs the binaries with the project's certificate, so that macOS keeps the
+  # permissions a user gave MacHarbor over an update. Needs macOS, and like
+  # publish it installs no npm packages. A missing or wrong certificate fails
+  # the job, so nothing is published.
+  codesign:
+    needs: build
+    if: github.repository == 'hundajejlols/macharbor'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-unsigned
+          path: dist
+      - name: Sign the binaries
+        env:
+          MACHARBOR_CODESIGN_P12: ${{ secrets.MACHARBOR_CODESIGN_P12 }}
+        run: |
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          tools/codesign/sign.sh dist/macharbor-darwin-arm64 dist/macharbor-darwin-amd64
+      - name: Check that the signed binary runs, and update the checksums
+        run: |
+          chmod +x dist/macharbor-darwin-arm64
+          dist/macharbor-darwin-arm64 version | grep -F "$TAG"
+          (cd dist && shasum -a 256 macharbor-* > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
           name: dist
           path: dist/
           if-no-files-found: error
           retention-days: 1
 
-  # Signs and publishes on a fresh runner that installs no npm packages, so a
+  # Signs the checksums and publishes on a fresh runner that installs no npm packages, so a
   # compromised build dependency cannot reach the signing key.
   publish:
-    needs: build
+    needs: codesign
     if: github.repository == 'hundajejlols/macharbor'
     runs-on: ubuntu-latest
     env:

@@ -6,6 +6,10 @@ things.
 
 ## [Unreleased]
 
+- **macOS permissions survive updates:** releases are now signed with the same
+  certificate every time, so macOS keeps the permissions you gave MacHarbor, such as
+  access to a backup folder. It asks one last time after the update to this version.
+
 ## [0.6.1] - 2026-12-26
 
 A task log at the bottom of the panel. Use **Update** in the panel or run

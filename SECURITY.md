@@ -34,3 +34,10 @@ is not signed, nothing changes.
 If the release key is ever lost or leaked, a new key ships in a release that
 must be installed by hand once (as in the README's quick start); its release
 notes will say so.
+
+Releases after 0.6.1 also sign the binaries with the project's own code signing
+certificate. macOS uses it to recognize a new version as the same program and
+keeps the permissions you gave it. It is not an Apple Developer ID certificate,
+and the binaries are not notarized. The certificate's SHA-1 is in
+`tools/codesign/certificate.sha1`; `codesign -d -r- macharbor` shows the one a
+binary was signed with.
