@@ -24,6 +24,7 @@ value=${item#*=}
 case $item in
 sleep=*) /usr/bin/pmset -c sleep "$value" ;;
 power=*) /usr/bin/pmset -a autorestart "$value" ;;
+plug=failure) /usr/bin/pmset -a autorestart 1 ;;
 plug=*) /usr/bin/pmset -a autorestartatconnect "$value" ;;
 ssh=on)
 /bin/launchctl enable system/com.openssh.sshd
@@ -41,7 +42,7 @@ exit 0`
 var validValue = map[string]*regexp.Regexp{
 	"sleep": regexp.MustCompile(`^\d{1,5}$`),
 	"power": regexp.MustCompile(`^[01]$`),
-	"plug":  regexp.MustCompile(`^[01]$`),
+	"plug":  regexp.MustCompile(`^([01]|failure)$`),
 	"saver": regexp.MustCompile(`^\d{0,9}$`),
 	"updates": regexp.MustCompile(`^AutomaticallyInstallMacOSUpdates=[01]? AutomaticCheckEnabled=[01]? ` +
 		`AutomaticDownload=[01]? CriticalUpdateInstall=[01]? ConfigDataInstall=[01]?$`),
@@ -194,6 +195,13 @@ func (a answers) facts(apps bool) Facts {
 	f.Before["sleep"], f.Set["sleep"] = power("sleep"), power("sleep") == "0"
 	f.Before["power"], f.Set["power"] = power("autorestart"), power("autorestart") == "1"
 	f.Before["plug"], f.Set["plug"] = power("autorestartatconnect"), power("autorestartatconnect") == "1"
+	// These two are one choice in macOS: never, after a power failure, or
+	// always. "Always" includes the power failure and shows autorestart as 0.
+	if f.Set["plug"] {
+		f.Set["power"] = true
+	} else if f.Set["power"] && f.Before["plug"] != "" {
+		f.Before["plug"] = "failure"
+	}
 	switch {
 	case f.MacBook:
 		f.Unavailable["power"], f.Unavailable["plug"] = "A MacBook has its own battery.", "Only for Mac mini, iMac and Mac Studio."

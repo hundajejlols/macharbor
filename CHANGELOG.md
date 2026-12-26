@@ -8,6 +8,8 @@ things.
 
 - **A calmer first start:** the terminal no longer talks about an "invalid or missing
   certificate" and TLS errors when everything is fine.
+- **Start when power is connected** works together with the start after a power failure.
+  In macOS these are one choice, and MacHarbor turned one off with the other.
 
 ## [0.7.0] - 2026-12-26
 

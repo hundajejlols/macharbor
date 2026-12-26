@@ -99,6 +99,26 @@ type Change struct{ ID, Value string }
 // On is the change that a server needs.
 func On(id string) Change { s, _ := find(id); return Change{id, s.value} }
 
+// PutBack are the changes that undo items. The two about the power are one
+// choice in macOS: without "always", what MacHarbor did for a power failure
+// stays, and without the start after a power failure there is no "always".
+func PutBack(ids []string, before map[string]Old, facts Facts) []Change {
+	ids = slices.Clone(ids)
+	power, plug := slices.Contains(ids, "power"), slices.Contains(ids, "plug")
+	if power && !plug && facts.Set["plug"] && before["plug"].Set {
+		ids = append(ids, "plug")
+	}
+	var list []Change
+	for _, id := range ids {
+		value := before[id].Value
+		if id == "plug" && !power && before["power"].Set {
+			value = "failure"
+		}
+		list = append(list, Change{id, value})
+	}
+	return list
+}
+
 // Known tells whether the Mac said how an item is set. A command that fails
 // must not look like "off".
 func (f Facts) Known(id string) bool { _, ok := f.Before[id]; return ok }
@@ -356,11 +376,12 @@ func (m *Manager) Undo(ctx context.Context, ids []string) error {
 	}
 	var todo []Change
 	var off []string
-	for _, id := range ids {
+	for _, c := range PutBack(ids, before, facts) {
+		id := c.ID
 		if _, ok := find(id); !ok {
 			return fmt.Errorf("%w: unknown item", engine.ErrInvalid)
 		}
-		old, ok := before[id]
+		_, ok := before[id]
 		if j := m.jobs[id]; j != nil && j.moving() && j.reached(facts) {
 			m.reachedLocked(j) // the loop has not looked yet
 		}
@@ -376,7 +397,7 @@ func (m *Manager) Undo(ctx context.Context, ids []string) error {
 		case j != nil && j.state == StateNeeds:
 			m.setLocked(j, StateWaiting, "") // opens its window again
 		case j == nil || !j.moving():
-			todo = append(todo, Change{id, old.Value})
+			todo = append(todo, c)
 		}
 	}
 	if len(off) > 0 {

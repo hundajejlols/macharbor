@@ -65,6 +65,7 @@ describe('Undo', () => {
     expect(undoable(v).map((it) => it.id)).toEqual(['sleep', 'saver', 'updates']);
     expect(lost(v).map((it) => it.id)).toEqual(['apps']);
     expect(v.items.filter((it) => it.before !== undefined).map(wasBefore)).toEqual(['slept after 10 min', 'as macOS decides', 'your earlier choice', 'off', 'off']);
+    expect(wasBefore({ id: 'plug', before: 'failure' })).toBe('only after a power failure');
     expect(wasBefore({ id: 'saver', before: '1200' })).toBe('started after 20 min');
   });
   it('knows that a setting is on until its undo has worked', () => {

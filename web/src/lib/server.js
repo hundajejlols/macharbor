@@ -23,7 +23,7 @@ export const ABOUT = {
   plug: {
     group: 0, way: PASSWORD, name: 'Start when power is connected', ask: 'Start as soon as power is connected?',
     icon: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
-    does: 'Plugging the Mac in turns it on, without pressing the button.',
+    does: 'Plugging the Mac in turns it on, without pressing the button. Also after a power failure.',
     why: 'You can restart it by switching a smart plug off and on.',
     cost: 'It also starts when you only meant to plug it in.',
   },
@@ -198,5 +198,6 @@ export function wasBefore({ id, before }) {
   if (id === 'sleep') return `slept after ${before} min`;
   if (id === 'saver') return before ? `started after ${Math.max(1, Math.round(before / 60))} min` : 'as macOS decides';
   if (id === 'updates') return 'your earlier choice';
+  if (before === 'failure') return 'only after a power failure';
   return 'off';
 }

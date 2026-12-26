@@ -213,12 +213,14 @@ func undoServer(ctx context.Context, d serverDeps, cfg config.Config, facts macs
 	}
 	var list []macsetup.Change
 	var errs []error
-	for _, id := range ids {
-		old, ok := before[id]
-		if !ok {
-			return fail(fmt.Errorf("MacHarbor has not changed %q", id))
+	changes := macsetup.PutBack(ids, before, facts)
+	ids = nil
+	for _, c := range changes {
+		if _, ok := before[c.ID]; !ok {
+			return fail(fmt.Errorf("MacHarbor has not changed %q", c.ID))
 		}
-		if c := (macsetup.Change{ID: id, Value: old.Value}); facts.Set[id] {
+		ids = append(ids, c.ID)
+		if facts.Set[c.ID] {
 			if err := c.Check(); err != nil {
 				errs = append(errs, err) // the others go back all the same
 				continue

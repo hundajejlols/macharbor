@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,7 +31,7 @@ func TestFactsOfAMacMini(t *testing.T) {
 			t.Errorf("%s: %v", id, f.Set[id])
 		}
 	}
-	if len(f.Unavailable) != 0 || f.MacBook || f.FileVault || f.Before["sleep"] != "1" || f.Before["plug"] != "0" || f.Before["saver"] != "1200" || f.Before["ssh"] != "on" {
+	if len(f.Unavailable) != 0 || f.MacBook || f.FileVault || f.Before["sleep"] != "1" || f.Before["plug"] != "failure" || f.Before["saver"] != "1200" || f.Before["ssh"] != "on" {
 		t.Fatalf("%+v", f)
 	}
 
@@ -53,6 +54,46 @@ func TestFactsOfAMacMini(t *testing.T) {
 	a.fileVault = "FileVault is On.\n"
 	if f = a.facts(true); f.Set["updates"] || f.Set["auto"] || !f.FileVault {
 		t.Fatalf("%+v", f)
+	}
+}
+
+// macOS has one choice: never, after a power failure, or always. "Always"
+// includes the power failure, and pmset then shows autorestart as 0.
+func TestStartWithThePowerIsOneChoice(t *testing.T) {
+	facts := func(failure, connect string) Facts {
+		return answers{custom: "AC Power:\n autorestart " + failure + "\n autorestartatconnect " + connect + "\n", caps: " autorestart\n autorestartatconnect\n"}.facts(false)
+	}
+	if f := facts("0", "1"); !f.Set["power"] || !f.Set["plug"] {
+		t.Errorf("always: %+v", f)
+	}
+	if f := facts("1", "0"); !f.Set["power"] || f.Set["plug"] || f.Before["plug"] != "failure" {
+		t.Errorf("after a power failure: %+v", f)
+	}
+	if f := facts("0", "0"); f.Set["power"] || f.Set["plug"] || f.Before["power"] != "0" || f.Before["plug"] != "0" {
+		t.Errorf("never: %+v", f)
+	}
+}
+
+func TestPutBack(t *testing.T) {
+	ours := map[string]Old{"power": {"0", true}, "plug": {"0", true}}
+	always := Facts{Set: map[string]bool{"power": true, "plug": true}}
+	for _, c := range []struct {
+		name   string
+		ids    []string
+		before map[string]Old
+		facts  Facts
+		want   []Change
+	}{
+		{"both", []string{"power", "plug"}, ours, always, []Change{{"power", "0"}, {"plug", "0"}}},
+		{"plug alone leaves the power failure", []string{"plug"}, ours, always, []Change{{"plug", "failure"}}},
+		{"the power failure is a part of always", []string{"power"}, ours, always, []Change{{"power", "0"}, {"plug", "0"}}},
+		{"only always was ours", []string{"plug"}, map[string]Old{"plug": {"failure", true}}, always, []Change{{"plug", "failure"}}},
+		{"always was not chosen", []string{"power"}, map[string]Old{"power": {"0", true}, "plug": {"0", false}}, Facts{Set: map[string]bool{"power": true}}, []Change{{"power", "0"}}},
+		{"others", []string{"sleep"}, map[string]Old{"sleep": {"10", true}}, always, []Change{{"sleep", "10"}}},
+	} {
+		if got := PutBack(c.ids, c.before, c.facts); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 }
 
@@ -111,6 +152,9 @@ func TestRootScript(t *testing.T) {
 		t.Fatal(got)
 	}
 	if got := run("power", "plug"); got != "pmset -a autorestart 1\npmset -a autorestartatconnect 1\n" {
+		t.Fatal(got)
+	}
+	if got := run("plug=failure"); got != "pmset -a autorestart 1\n" {
 		t.Fatal(got)
 	}
 	args, err := rootArgs([]Change{On("updates")})
