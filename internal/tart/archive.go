@@ -53,7 +53,10 @@ func (p *Provider) Archive(ctx context.Context, id string) (engine.VMArchive, er
 		_, err := os.Lstat(filepath.Join(dir, file))
 		return err == nil
 	}
+	meta, ok, merr := p.meta.load(name)
 	switch {
+	case meta.Unfinished:
+		return engine.VMArchive{}, engine.Conflict("This VM is still being created.")
 	case running && pid == 0: // its options are not known, so it could not be started again
 		return engine.VMArchive{}, engine.Conflict("This VM was started outside MacHarbor. Shut it down, or start it here, and try again.")
 	case !running && has("state.vzvmsave"):
@@ -67,11 +70,10 @@ func (p *Provider) Archive(ctx context.Context, id string) (engine.VMArchive, er
 		}
 	}
 	a := engine.VMArchive{Dir: dir, Files: archiveFiles}
-	meta, ok, err := p.meta.load(name)
-	if err == nil && ok {
-		a.Settings, err = json.Marshal(meta)
+	if merr == nil && ok {
+		a.Settings, merr = json.Marshal(meta)
 	}
-	return a, err
+	return a, merr
 }
 
 // PrepareVM implements engine.VMArchiver.

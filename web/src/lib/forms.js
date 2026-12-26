@@ -19,7 +19,7 @@ export function validConsoleUser(u) {
 
 // checkConsoleLogin returns the wrong field and its message, or null when the
 // login is acceptable.
-function checkConsoleLogin({ user, password, repeat }) {
+export function checkConsoleLogin({ user, password, repeat }) {
   if (!validConsoleUser(user)) return { field: 'user', message: CONSOLE_USER_HINT };
   const n = new TextEncoder().encode(password).length;
   if (n < 8 || n > 72) return { field: 'pass', message: 'Password must be 8 to 72 bytes.' };

@@ -21,15 +21,22 @@ func isDarwinOS(osName string) bool {
 // linuxLogin starts the login program of a Linux VM, so the console asks for
 // the user and password of the VM itself. The guest agent usually runs as a
 // normal user, and login needs root and a session of its own: it hangs up the
-// terminal before it asks. Without sudo, su asks for the password of the
-// agent's user. No path may end in a shell without a password: su would not
-// ask root for one.
+// terminal before it asks. Without sudo, and with SELinux, which does not let
+// login start a shell from the agent, su asks for the password. No path may end
+// in a shell without a password: su would not ask root for one.
 const linuxLogin = `root="sudo -n"
 [ "$(id -u)" = 0 ] && root=
-if $root setsid -w true 2>/dev/null && command -v login >/dev/null; then
+if [ "$(getenforce 2>/dev/null)" != Enforcing ] && $root setsid -w true 2>/dev/null && command -v login >/dev/null; then
   exec $root setsid -c -w login
 fi
-[ -n "$root" ] && exec su -l "$(id -un)"
+if [ -n "$root" ]; then
+  user=
+  while [ -z "$user" ]; do
+    printf '%s login: ' "$(uname -n)"
+    read -r user || exit 1
+  done
+  exec su -l -- "$user"
+fi
 echo "This virtual machine has no login program for the console. Use Display instead."
 exit 1`
 

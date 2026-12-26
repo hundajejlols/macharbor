@@ -4,24 +4,25 @@
   import { consoleLoginError } from '../lib/forms.js';
   import FieldError from './FieldError.svelte';
 
-  let { user = $bindable(''), password = $bindable(''), repeat = $bindable(''), prefix = 'cl', disabled = false, optional = false, errors = {} } = $props();
+  let { user = $bindable(''), password = $bindable(''), repeat = $bindable(''), prefix = 'cl', disabled = false, optional = false, guest = false, errors = {} } = $props();
   // optional: the form around it has the heading, and checks the fields: errors
   // maps the id of a field to its message.
+  // guest: the login of the system itself, not only of its console.
   let touched = $state(false);
   const invalid = (field) => (errors[`${prefix}-${field}`] ? { 'aria-invalid': 'true', 'aria-describedby': `${prefix}-${field}-e` } : {});
   const message = $derived(touched && !optional ? consoleLoginError({ user, password, repeat }) : '');
 </script>
 
 <fieldset class="login" {disabled}>
-  <legend class:sr-only={optional}>Console login</legend>
+  <legend class:sr-only={optional}>{guest ? 'User and password' : 'Console login'}</legend>
   <div class="grid">
     <div class="field">
-      <label for="{prefix}-user">Console user</label>
+      <label for="{prefix}-user">{guest ? 'User' : 'Console user'}</label>
       <input id="{prefix}-user" class="input mono" {...invalid('user')} bind:value={user} oninput={() => (touched = true)} required={!optional} placeholder="admin" autocomplete="off" autocapitalize="off" spellcheck="false" />
       <FieldError id="{prefix}-user-e" text={errors[`${prefix}-user`]} />
     </div>
     <div class="field">
-      <label for="{prefix}-pass">Console password</label>
+      <label for="{prefix}-pass">{guest ? 'Password' : 'Console password'}</label>
       <input id="{prefix}-pass" class="input" type="password" {...invalid('pass')} bind:value={password} oninput={() => (touched = true)} required={!optional} autocomplete="new-password" />
       <FieldError id="{prefix}-pass-e" text={errors[`${prefix}-pass`]} />
     </div>

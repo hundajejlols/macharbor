@@ -141,6 +141,7 @@ func TestProviderCreateRejectsBadInput(t *testing.T) {
 		"disk":           func(s *engine.VMSpec) { s.DiskGB = 0 },
 		"network":        func(s *engine.VMSpec) { s.Network = "x" },
 		"no bridge here": func(s *engine.VMSpec) { s.Network = "bridged" },
+		"login":          func(s *engine.VMSpec) { s.Login = &engine.VMLogin{User: "bob", Password: "longenough"} },
 		"preset":         func(s *engine.VMSpec) { s.Preset = "x" },
 		"bridge path":    func(s *engine.VMSpec) { s.Network, s.BridgeIf = "bridged", "../x" },
 	} {

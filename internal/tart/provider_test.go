@@ -324,8 +324,8 @@ func TestProviderCreateVMValidationAndRollback(t *testing.T) {
 
 		var stages []string
 		id, err := p.CreateVM(context.Background(), engine.VMSpec{
-			Name:     "mhbtest-ok",
-			Preset:   "ubuntu",
+			Name:   "mhbtest-ok",
+			Source: "ghcr.io/cirruslabs/ubuntu:latest", CPU: 2, MemoryMB: 4096, DiskGB: 20,
 			Network:  "bridged",
 			BridgeIf: "en0",
 		}, func(stage string, pct int) {
@@ -353,7 +353,7 @@ func TestProviderCreateVMValidationAndRollback(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("load meta: ok=%v err=%v", ok, err)
 		}
-		if !meta.CreatedByTool || meta.OS != "linux" || meta.Network != "bridged" || meta.BridgeIf != "en0" {
+		if !meta.CreatedByTool || meta.Network != "bridged" || meta.BridgeIf != "en0" {
 			t.Errorf("meta = %+v", meta)
 		}
 	})
@@ -368,7 +368,7 @@ func TestProviderCreateVMValidationAndRollback(t *testing.T) {
 		p := New(f, "", dataDir)
 		_, err := p.CreateVM(context.Background(), engine.VMSpec{
 			Name:   "mhbtest-setfail",
-			Preset: "ubuntu",
+			Source: "ghcr.io/cirruslabs/ubuntu:latest", CPU: 2, MemoryMB: 4096, DiskGB: 20,
 		}, nil)
 		if err == nil {
 			t.Fatal("CreateVM succeeded, want error")
@@ -413,7 +413,7 @@ func TestProviderCreateVMValidationAndRollback(t *testing.T) {
 		p := New(runner, "", dataDir)
 		_, err := p.CreateVM(ctx, engine.VMSpec{
 			Name:   "mhbtest-cancel",
-			Preset: "ubuntu",
+			Source: "ghcr.io/cirruslabs/ubuntu:latest", CPU: 2, MemoryMB: 4096, DiskGB: 20,
 		}, nil)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("CreateVM err = %v, want context.Canceled", err)
@@ -441,8 +441,8 @@ func TestProviderCreateVMValidationAndRollback(t *testing.T) {
 		dataDir := t.TempDir()
 		p := New(f, fakeBin, dataDir)
 		_, err := p.CreateVM(context.Background(), engine.VMSpec{
-			Name:             "mhbtest-startfail",
-			Preset:           "ubuntu",
+			Name:   "mhbtest-startfail",
+			Source: "ghcr.io/cirruslabs/ubuntu:latest", CPU: 2, MemoryMB: 4096, DiskGB: 20,
 			StartAfterCreate: true,
 		}, nil)
 		if err == nil {
@@ -636,7 +636,9 @@ func TestLinuxLoginScript(t *testing.T) {
 		want      string
 	}{
 		{"user with sudo", "1000", []string{"sudo", "setsid", "login"}, "sudo -n setsid -c -w login\n"},
-		{"user without sudo", "1000", []string{"setsid", "login", "su"}, "su -l guest\n"},
+		{"user without sudo", "1000", []string{"setsid", "login", "su"}, "box login: box login: su -l -- bob\n"},
+		{"SELinux", "1000", []string{"sudo", "setsid", "login", "su", "getenforce"}, "box login: box login: su -l -- bob\n"},
+		{"root with SELinux", "0", []string{"setsid", "login", "su", "getenforce"}, "This virtual machine has no login program for the console. Use Display instead.\n"},
 		{"root", "0", []string{"setsid", "login", "su"}, "setsid -c -w login\n"},
 		{"root without setsid", "0", []string{"login", "su"}, "This virtual machine has no login program for the console. Use Display instead.\n"},
 	} {
@@ -648,12 +650,18 @@ func TestLinuxLoginScript(t *testing.T) {
 				}
 			}
 			tool("id", `[ "$1" = -u ] && echo `+tc.uid+` || echo guest`)
+			tool("uname", "echo box")
 			for _, name := range tc.tools {
+				if name == "getenforce" {
+					tool(name, "echo Enforcing")
+					continue
+				}
 				// "sudo -n true" and "setsid -w true" only ask what works.
 				tool(name, `for a; do :; done; [ "$a" = true ] || echo `+name+` "$@"`)
 			}
 			cmd := exec.Command("/bin/sh", "-c", linuxLogin)
 			cmd.Env = []string{"PATH=" + dir}
+			cmd.Stdin = strings.NewReader("\nbob\n") // the first Enter is ignored
 			out, _ := cmd.CombinedOutput()
 			if string(out) != tc.want {
 				t.Errorf("ran %q, want %q", out, tc.want)

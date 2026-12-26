@@ -16,12 +16,16 @@ panel session:
 | --- | --- |
 | The Mac itself (**Shell** tab of the overview) | Your panel account. |
 | Linux machine created in the panel | The machine's own Linux login (user and password set during creation; MacHarbor sets it inside the machine and does not store it). |
-| Virtual machine | The virtual machine's own login: the same user and password as inside it. MacHarbor neither sets nor stores it. |
+| Virtual machine | The virtual machine's own login: the same user and password as inside it. MacHarbor does not store it. |
 | Container or Compose project created with a console login | MacHarbor's login prompt using the user and password from creation (stored only as a bcrypt hash). The shell runs as the image's default user. |
 | Container created without a console login, or any container or Linux machine created outside MacHarbor | Your panel account. |
 
-Ready-made Tart images from `ghcr.io/cirruslabs` come with the user `admin` and
-the password `admin`; change it with `passwd`. The console of a QEMU virtual
+For a ready-made Linux (Ubuntu, Debian, Fedora on Tart) you choose the user and
+password when you create the virtual machine. MacHarbor sets them inside before it
+joins your network, and does not save the password. If you choose a user other than
+`admin`, the account `admin` stays for Tart, but nobody can log in with a password
+to it. Other `ghcr.io/cirruslabs` images (macOS, or one entered as a custom image) come with
+the user `admin` and the password `admin`; change it with `passwd`. The console of a QEMU virtual
 machine is its serial line, like a screen and keyboard: a user who stays logged in
 there is still logged in when the console is opened again, so type `exit` first.
 

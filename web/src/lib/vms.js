@@ -1,5 +1,5 @@
 // Pure helpers and form validation for virtual machines (mirroring server rules).
-import { NAME_HINT, validName } from './forms.js';
+import { NAME_HINT, checkConsoleLogin, validName } from './forms.js';
 
 export const VM_CPU_MIN = 1;
 export const VM_CPU_MAX = 64;
@@ -10,6 +10,7 @@ export const VM_DISK_GB_MAX = 4096;
 export const CUSTOM_PRESET_ID = 'custom';
 export const TART_INSTALL_CMD = 'brew install openai/tools/tart';
 export const QEMU_INSTALL_CMD = 'brew install qemu';
+export const VM_USER_HINT = "User must be 1–32 characters: lowercase letters, digits, '_' and '-', starting with a letter or '_', and not root.";
 export const UPLOAD_ACCEPT = '.iso,.qcow2,.img,.raw';
 
 // uploadName turns the name of a local file into one that the server accepts.
@@ -84,6 +85,7 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
   const iso = String(form?.iso || '');
   let source = String(form?.source || '').trim();
   let presetID = '';
+  let login = null;
   if (preset && preset !== CUSTOM_PRESET_ID) {
     const found = engineInfo?.presets?.find((p) => p.id === preset);
     if (engineInfo?.presets?.length && !found) {
@@ -91,6 +93,7 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
     } else {
       presetID = preset;
       if (!source && found?.source) source = found.source;
+      if (found?.needsLogin) login = { user: '', password: '', repeat: '', ...form.login };
     }
   }
 
@@ -109,6 +112,10 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
   } else if (workloads.some((w) => w.kind === 'vm' && (!engine || w.engine === engine) && w.name === name)) {
     errors.name = 'There is already a virtual machine with this name.';
   }
+
+  // Keyed by the id of the field, as ConsoleLoginFields expects.
+  const wrong = login && checkConsoleLogin(login);
+  if (wrong) errors[`vml-${wrong.field}`] = wrong.field === 'user' ? VM_USER_HINT : wrong.message;
 
   if (!Number.isInteger(cpu) || cpu < VM_CPU_MIN || cpu > VM_CPU_MAX) {
     errors.cpu = `Enter a whole number from ${VM_CPU_MIN} to ${VM_CPU_MAX}.`;
@@ -140,6 +147,7 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
     name,
     ...(uploads ? { iso } : { source }),
     ...(presetID ? { preset: presetID } : {}),
+    ...(login ? { login: { user: login.user, password: login.password } } : {}),
     cpu,
     memoryMB,
     diskGB,
@@ -155,6 +163,7 @@ export function checkVM(form, { engineInfo = null, workloads = [] } = {}) {
 const STAGE_LABELS = {
   cloning: 'Downloading image…',
   configuring: 'Configuring hardware…',
+  login: 'Starting it to set the user and password…',
   starting: 'Starting virtual machine…',
   ready: 'Ready',
 };
@@ -175,6 +184,7 @@ export function vmJobSteps(job, { startAfterCreate = true } = {}) {
   const defs = [
     ...(job?.engine === 'qemu' ? [] : [{ id: 'cloning', label: 'Download image' }]),
     { id: 'configuring', label: 'Configure hardware' },
+    ...(job?.login || stage === 'login' ? [{ id: 'login', label: 'Set user and password' }] : []),
     ...(includeStart ? [{ id: 'starting', label: 'Start virtual machine' }] : []),
   ];
 

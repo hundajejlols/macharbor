@@ -50,6 +50,7 @@ type Workload struct {
 	HasDisplay bool   `json:"hasDisplay,omitempty"`
 	ISO        string `json:"iso,omitempty"`       // installer disc of a VM
 	AutoStart  bool   `json:"autoStart,omitempty"` // a VM that starts with the Mac
+	LoginUser  string `json:"loginUser,omitempty"` // user chosen when the VM was created
 }
 
 var (
@@ -201,6 +202,16 @@ type VMSpec struct {
 	ISO              string `json:"iso,omitempty"`
 	AutoStart        bool   `json:"autoStart,omitempty"`
 	StartAfterCreate bool   `json:"startAfterCreate,omitempty"`
+	// Login is set in the guest before the VM is ready. Presets with
+	// NeedsLogin require it, everything else refuses it.
+	Login *VMLogin `json:"login,omitempty"`
+}
+
+// VMLogin is the user and password of a new VM. The password goes only to the
+// guest: never log it or save it.
+type VMLogin struct {
+	User     string `json:"user"`
+	Password string `json:"password"`
 }
 
 // VMPreset describes a curated starting point for creating a VM.
@@ -212,6 +223,7 @@ type VMPreset struct {
 	DefaultCPU      int    `json:"defaultCPU"`
 	DefaultMemoryMB int    `json:"defaultMemoryMB"`
 	DefaultDiskGB   int    `json:"defaultDiskGB"`
+	NeedsLogin      bool   `json:"needsLogin,omitempty"` // VMSpec.Login is required
 }
 
 // VMEngineInfo describes a VM engine's availability, presets, and capabilities.

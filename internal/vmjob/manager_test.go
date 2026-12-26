@@ -208,6 +208,16 @@ func TestManagerCancelTriggersRollback(t *testing.T) {
 	}
 }
 
+// The page shows the step for the login also after a reload.
+func TestJobSaysThatItSetsALogin(t *testing.T) {
+	m := New(engine.NewRegistry(&fakeVMProvider{name: "tart", createFn: func(context.Context, engine.VMSpec, func(string, int)) (string, error) { return "x", nil }}))
+	j, err := m.Start(engine.VMSpec{Engine: "tart", Name: "a", Login: &engine.VMLogin{User: "bob", Password: "Own-secret-9"}})
+	if err != nil || !j.Login {
+		t.Fatalf("job = %+v, %v", j, err)
+	}
+	m.Close(time.Second)
+}
+
 func TestManagerUnknownEngineInvalid(t *testing.T) {
 	m := New(engine.NewRegistry())
 	defer m.Close(time.Second)

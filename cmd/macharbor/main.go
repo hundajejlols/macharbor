@@ -216,6 +216,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	cfg.ResolveBins()
 	prov := orbstack.New(execx.OSRunner{}, cfg.DockerBin, cfg.OrbBin, filepath.Join(cfg.DataDir, "compose"))
 	tartProv := tart.New(execx.OSRunner{}, cfg.TartBin, cfg.DataDir)
+	tartProv.RemoveUnfinished()
 	qemuProv := qemu.New(execx.OSRunner{}, cfg)
 	qemuProv.CleanUp()
 	reg := engine.NewRegistry(prov, tartProv, qemuProv)

@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick } from 'svelte';
+  import ConsoleLoginFields from '../components/ConsoleLoginFields.svelte';
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api.js';
   import { NAME_PATTERN } from '../lib/forms.js';
@@ -49,6 +50,10 @@
   let bridgeIf = $state('');
   let startAfterCreate = $state(true);
   let autoStart = $state(false);
+  // Login of a ready-made Linux; the password is dropped once it is sent.
+  let loginUser = $state('admin');
+  let loginPassword = $state('');
+  let loginRepeat = $state('');
 
   // Uploaded installer discs and disk images (QEMU)
   let files = $state([]);
@@ -282,6 +287,9 @@
       ['source', 'vm-source'],
       ['iso', 'vm-upload'],
       ['name', 'vm-name'],
+      ['vml-user', 'vml-user'],
+      ['vml-pass', 'vml-pass'],
+      ['vml-repeat', 'vml-repeat'],
       ['cpu', 'vm-cpu'],
       ['memoryGB', 'vm-ram'],
       ['diskGB', 'vm-disk'],
@@ -313,6 +321,7 @@
         startAfterCreate,
         iso,
         autoStart,
+        login: { user: loginUser.trim(), password: loginPassword, repeat: loginRepeat },
       },
       { engineInfo: selectedEngine, workloads: live.workloads },
     );
@@ -329,6 +338,7 @@
       const job = await api.createVM(spec);
       if (destroyed) return;
       cancelling = false;
+      loginPassword = loginRepeat = '';
       jobContext = {
         presetLabel: currentPreset ? currentPreset.label : '',
         cpu: spec.cpu,
@@ -637,6 +647,16 @@
             {#if fieldErrors.name}<p class="err" role="alert">{fieldErrors.name}</p>{/if}
           </div>
         </fieldset>
+
+        {#if currentPreset?.needsLogin}
+          <div class="box">
+            <div class="box-hd"><h2>User and password</h2></div>
+            <div class="box-body">
+              <ConsoleLoginFields bind:user={loginUser} bind:password={loginPassword} bind:repeat={loginRepeat} prefix="vml" disabled={submitting} errors={fieldErrors} optional guest />
+              <p class="hint">You log in to the system with them. The user can run <code>sudo</code>. MacHarbor does not save the password.</p>
+            </div>
+          </div>
+        {/if}
 
         <div class="box">
           <div class="box-hd">

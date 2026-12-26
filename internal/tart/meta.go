@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -19,6 +20,8 @@ type vmMeta struct {
 	Network       string    `json:"network,omitempty"`
 	BridgeIf      string    `json:"bridgeIf,omitempty"`
 	AutoStart     bool      `json:"autoStart,omitempty"`
+	LoginUser     string    `json:"loginUser,omitempty"`  // chosen at creation
+	Unfinished    bool      `json:"unfinished,omitempty"` // still has the password of its image
 	CreatedByTool bool      `json:"createdByTool,omitempty"`
 	CreatedAt     time.Time `json:"createdAt,omitzero"`
 }
@@ -61,6 +64,15 @@ func (s *metaStore) load(name string) (vmMeta, bool, error) {
 		m.Name = name
 	}
 	return m, true, nil
+}
+
+// names returns the VMs that have metadata.
+func (s *metaStore) names() []string {
+	files, _ := filepath.Glob(filepath.Join(s.dir, "*.json"))
+	for i, f := range files {
+		files[i] = strings.TrimSuffix(filepath.Base(f), ".json")
+	}
+	return files
 }
 
 func (s *metaStore) save(m vmMeta) error {

@@ -10,6 +10,7 @@ import {
   VM_MEMORY_GB_MAX,
   VM_MEMORY_GB_MIN,
   checkUpload,
+  VM_USER_HINT,
   checkVM,
   uploadName,
   presetDefaults,
@@ -35,6 +36,7 @@ const tartInfo = {
       defaultCPU: 2,
       defaultMemoryMB: 4096,
       defaultDiskGB: 20,
+      needsLogin: true,
     },
     {
       id: 'macos-sequoia',
@@ -87,6 +89,26 @@ describe('checkVM', () => {
     bridgeIf: 'en0',
     startAfterCreate: true,
   };
+
+  it('needs a user and a password for a preset that asks for them', () => {
+    const form = { ...baseForm, preset: 'ubuntu', login: { user: 'bob', password: 'longenough', repeat: 'longenough' } };
+    const check = (login) => checkVM({ ...form, login: { ...form.login, ...login } }, { engineInfo: tartInfo });
+    expect(check({}).errors).toEqual({});
+    expect(check({}).spec.login).toEqual({ user: 'bob', password: 'longenough' });
+    expect(check({ user: 'root' }).errors).toEqual({ 'vml-user': VM_USER_HINT });
+    expect(check({ password: 'short', repeat: 'short' }).errors).toEqual({ 'vml-pass': 'Password must be 8 to 72 bytes.' });
+    expect(check({ repeat: 'other' }).errors).toEqual({ 'vml-repeat': 'Passwords do not match.' });
+    expect(checkVM({ ...form, login: undefined }, { engineInfo: tartInfo }).errors['vml-user']).toBeTruthy();
+  });
+
+  it('sends no login when the system does not take one', () => {
+    const login = { user: 'bob', password: 'longenough', repeat: 'other' };
+    for (const form of [{ ...baseForm, login }, { ...baseForm, preset: CUSTOM_PRESET_ID, source: 'x.example/y:1', login }]) {
+      const { errors, spec } = checkVM(form, { engineInfo: tartInfo });
+      expect(errors).toEqual({});
+      expect(spec).not.toHaveProperty('login');
+    }
+  });
 
   it('produces a valid VMSpec for a preset VM with NAT', () => {
     const { errors, spec } = checkVM(baseForm, { engineInfo: tartInfo, workloads: [] });
@@ -183,6 +205,19 @@ describe('vmJobSteps and vmStageLabel', () => {
       ['configuring', 'done'],
       ['starting', 'done'],
     ]);
+  });
+
+  it('has a step for the login', () => {
+    const ids = (job, opts) => vmJobSteps(job, opts).map((s) => [s.id, s.status]);
+    expect(ids({ state: 'running', stage: 'login', login: true })).toEqual([
+      ['cloning', 'done'],
+      ['configuring', 'done'],
+      ['login', 'active'],
+      ['starting', 'pending'],
+    ]);
+    // After a reload the page knows only the stage.
+    expect(ids({ state: 'running', stage: 'login' }, { startAfterCreate: false })).toContainEqual(['login', 'active']);
+    expect(vmStageLabel('login')).toBe('Starting it to set the user and password…');
   });
 
   it('omits the start step when startAfterCreate is false', () => {

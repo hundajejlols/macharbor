@@ -11,6 +11,8 @@ things.
   starts again while the copy is compressed. Restore it as a copy or in place of
   the current one. The daily backup includes running virtual machines, so they
   restart at that time.
+- **Your own user and password** for a new Ubuntu, Debian or Fedora virtual machine
+  with Tart. You choose them in the form, instead of the well-known `admin` / `admin`.
 - **Stop** and **Restart** shut a Tart virtual machine down properly; before, they
   cut its power. Needs Tart 2.12.0 or newer.
 - **The console of a virtual machine** asks for the user and password of the virtual

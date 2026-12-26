@@ -433,6 +433,9 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 		CPU: spec.CPU, MemoryMB: spec.MemoryMB, DiskGB: spec.DiskGB,
 		AutoStart: spec.AutoStart, CreatedAt: time.Now().UTC(),
 	}
+	if spec.Login != nil {
+		return "", engine.Invalid("the system in the file asks for its own user and password")
+	}
 	if spec.Preset != "" || spec.Source != "" {
 		return "", engine.Invalid("QEMU creates VMs only from uploaded files")
 	}

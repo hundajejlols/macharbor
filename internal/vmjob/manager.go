@@ -29,6 +29,7 @@ type Job struct {
 	State      string    `json:"state"`
 	Stage      string    `json:"stage,omitempty"`
 	Error      string    `json:"error,omitempty"`
+	Login      bool      `json:"login,omitempty"` // the user and password are set too
 	Percent    int       `json:"percent"`
 	WorkloadID string    `json:"workloadId,omitempty"`
 	StartedAt  time.Time `json:"startedAt"`
@@ -85,6 +86,7 @@ func (m *Manager) Start(spec engine.VMSpec) (Job, error) {
 		ID:        id,
 		Engine:    eng,
 		Name:      spec.Name,
+		Login:     spec.Login != nil,
 		State:     StateRunning,
 		Stage:     "Starting",
 		StartedAt: time.Now().UTC(),

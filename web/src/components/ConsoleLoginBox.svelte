@@ -3,7 +3,7 @@
   // whose login the console asks for and opens the set/change/remove dialog.
   import ConsoleLoginDialog from './ConsoleLoginDialog.svelte';
   import { api } from '../lib/api.js';
-  import { consoleLoginLabel } from '../lib/console.js';
+  import { consoleLoginLabel, vmLoginNote } from '../lib/console.js';
 
   let { workload } = $props();
   let info = $state(null);
@@ -45,7 +45,9 @@
       <p class="note">This login belongs to the Compose project and is changed there.</p>
     {/if}
     {#if info.mode === 'vm'}
-      {#if workload.image?.startsWith('ghcr.io/cirruslabs/')}
+      {#if vmLoginNote(workload) === 'created'}
+        <p class="note">Created with the user <b>{workload.loginUser}</b>. To change the password, run <code>passwd</code> in the console.</p>
+      {:else if vmLoginNote(workload) === 'image'}
         <p class="note">This image comes with the user <b>admin</b> and the password <b>admin</b>. To change it, run <code>passwd</code> in the console.</p>
       {/if}
     {:else}

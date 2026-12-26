@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOST_CONSOLE_PATH, canConsole, chunkBytes, closeText, consoleLoginLabel, consolePath, resizeMessage, shouldAutoReconnect, wsURL } from './console.js';
+import { HOST_CONSOLE_PATH, canConsole, chunkBytes, closeText, consoleLoginLabel, consolePath, resizeMessage, shouldAutoReconnect, vmLoginNote, wsURL } from './console.js';
 
 describe('wsURL', () => {
   it('uses wss for https and ws for http', () => {
@@ -105,6 +105,9 @@ describe('consoleLoginLabel', () => {
     expect(consoleLoginLabel({ set: false })).toBe('Not set — the panel account is used');
     expect(consoleLoginLabel(null)).toBe('Not set — the panel account is used');
     expect(consoleLoginLabel({ set: true, mode: 'vm', source: 'vm' })).toBe('The same user and password as in the virtual machine');
+    expect(vmLoginNote({ loginUser: 'bob', image: 'ghcr.io/cirruslabs/debian:latest' })).toBe('created');
+    expect(vmLoginNote({ image: 'ghcr.io/cirruslabs/debian:latest' })).toBe('image');
+    expect(vmLoginNote({ image: 'x.example/y:1' })).toBe('');
     expect(consoleLoginLabel({ set: true, user: 'bob', mode: 'linux', source: 'machine' })).toBe('bob (Linux login)');
     expect(consoleLoginLabel({ set: true, user: 'bob', mode: 'console', source: 'container' })).toBe('bob (console login)');
     expect(consoleLoginLabel({ set: true, user: 'bob', mode: 'console', source: 'compose', project: 'shop' })).toBe('bob (from Compose project shop)');

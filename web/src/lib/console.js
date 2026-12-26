@@ -51,6 +51,13 @@ export function chunkBytes(bytes, size = 32 * 1024) {
   return out;
 }
 
+// vmLoginNote says which login a VM came with: 'created' when the user chose it,
+// 'image' for the well-known one of the ready images, or ''.
+export function vmLoginNote(w) {
+  if (w?.loginUser) return 'created';
+  return w?.image?.startsWith('ghcr.io/cirruslabs/') ? 'image' : '';
+}
+
 // consoleLoginLabel describes the console login of an object for the summary box.
 export function consoleLoginLabel(info) {
   if (!info?.set) return 'Not set — the panel account is used';

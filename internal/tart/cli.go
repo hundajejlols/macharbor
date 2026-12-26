@@ -248,6 +248,15 @@ func (c *CLI) Exec(ctx context.Context, name string, cmd ...string) error {
 	return err
 }
 
+// ExecInput is Exec with stdin, for what must not be in the arguments.
+func (c *CLI) ExecInput(ctx context.Context, name string, stdin []byte, cmd ...string) error {
+	if err := validateName(name); err != nil {
+		return err
+	}
+	_, err := c.R.RunInput(ctx, stdin, c.bin(), append([]string{"exec", "-i", name}, cmd...)...)
+	return err
+}
+
 // Delete removes a local Tart VM and its disk image.
 func (c *CLI) Delete(ctx context.Context, name string) error {
 	if err := validateName(name); err != nil {

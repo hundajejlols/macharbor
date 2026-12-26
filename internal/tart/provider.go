@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -63,6 +64,9 @@ type Provider struct {
 	meta             *metaStore
 	bridgeInterfaces func() []string
 	stopGrace        time.Duration // how long a guest may take to shut down
+	agentWait        time.Duration // how long a new guest may take to answer
+	loginWait        time.Duration // how long setting its login may take
+	rollbackStop     time.Duration // how long a VM that is removed may take to stop
 
 	mu      sync.Mutex
 	ipCache map[string]ipCacheEntry
@@ -81,6 +85,9 @@ func New(r execx.Runner, tartBin, dataDir string) *Provider {
 		meta:             newMetaStore(filepath.Join(dataDir, "tart-meta")),
 		bridgeInterfaces: detectBridgeInterfaces,
 		stopGrace:        defaultStopGrace,
+		agentWait:        defaultAgentWait,
+		loginWait:        defaultLoginWait,
+		rollbackStop:     defaultRollbackStop,
 		ipCache:          map[string]ipCacheEntry{},
 		osCache:          map[string]osCacheEntry{},
 	}
@@ -187,6 +194,7 @@ func (p *Provider) List(ctx context.Context) ([]engine.Workload, error) {
 		ws[i].Ports = []string{}
 		ws[i].CreatedByTool = meta.CreatedByTool
 		ws[i].AutoStart = meta.AutoStart
+		ws[i].LoginUser = meta.LoginUser
 		ws[i].OS = osName
 		ws[i].HasDisplay = hasDisplay
 	}
@@ -313,6 +321,10 @@ func (p *Provider) Start(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	meta, _, _ := p.meta.load(name)
+	if meta.Unfinished {
+		return engine.Conflict("The creation of this virtual machine was interrupted before its password was set. Delete it and create it again.")
+	}
 	// Nobody holds the VM: a saved PID belongs to another program by now.
 	if _, running, err := p.ownPID(name); err == nil && !running {
 		p.runner.forgetDead(name)
@@ -323,7 +335,6 @@ func (p *Provider) Start(ctx context.Context, id string) error {
 	if rec, err := p.cli.Get(ctx, name); err == nil && rec.Running {
 		return engine.Conflict("VM is already running")
 	}
-	meta, _, _ := p.meta.load(name)
 	_, err = p.runner.Start(ctx, name, runOpts{
 		Network:  meta.Network,
 		BridgeIf: meta.BridgeIf,
@@ -369,17 +380,24 @@ func (p *Provider) Restart(ctx context.Context, id string) error {
 			return err
 		}
 		if hasState && st.PID > 0 {
-			deadline := time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) && pidAlive(st.PID) {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(50 * time.Millisecond):
-				}
+			if err := waitGone(ctx, st.PID); err != nil {
+				return err
 			}
 		}
 	}
 	return p.Start(ctx, id)
+}
+
+// waitGone waits a moment for a process that is about to end.
+func waitGone(ctx context.Context, pid int) error {
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && pidAlive(pid); {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 // Remove deletes a local Tart VM along with its runtime state, log, and metadata.
@@ -509,6 +527,7 @@ func tartPresets() []engine.VMPreset {
 			DefaultCPU:      2,
 			DefaultMemoryMB: 4096,
 			DefaultDiskGB:   20,
+			NeedsLogin:      true,
 		},
 		{
 			ID:              "debian",
@@ -518,6 +537,7 @@ func tartPresets() []engine.VMPreset {
 			DefaultCPU:      2,
 			DefaultMemoryMB: 4096,
 			DefaultDiskGB:   20,
+			NeedsLogin:      true,
 		},
 		{
 			ID:              "fedora",
@@ -527,6 +547,7 @@ func tartPresets() []engine.VMPreset {
 			DefaultCPU:      2,
 			DefaultMemoryMB: 4096,
 			DefaultDiskGB:   20,
+			NeedsLogin:      true,
 		},
 		{
 			ID:              "macos-sequoia",
@@ -593,6 +614,7 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 	memMB := spec.MemoryMB
 	diskGB := spec.DiskGB
 	osName := ""
+	needsLogin := false
 
 	if spec.Preset != "" {
 		pr, ok := findPreset(spec.Preset)
@@ -612,6 +634,10 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 			diskGB = pr.DefaultDiskGB
 		}
 		osName = pr.OS
+		needsLogin = pr.NeedsLogin
+	}
+	if err := checkLogin(spec.Login, needsLogin); err != nil {
+		return "", err
 	}
 
 	if source == "" {
@@ -677,6 +703,22 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 		return "", err
 	}
 
+	meta := vmMeta{
+		Name:          spec.Name,
+		Source:        source,
+		Preset:        spec.Preset,
+		OS:            osName,
+		Network:       network,
+		BridgeIf:      bridgeIf,
+		AutoStart:     spec.AutoStart,
+		CreatedByTool: true,
+		CreatedAt:     time.Now().UTC(),
+		Unfinished:    spec.Login != nil,
+	}
+	if err := p.meta.save(meta); err != nil {
+		p.rollbackCreate(ctx, spec.Name)
+		return "", err
+	}
 	report("configuring", 70)
 	if err := p.cli.Set(ctx, spec.Name, cpu, memMB, diskGB); err != nil {
 		p.rollbackCreate(ctx, spec.Name)
@@ -688,35 +730,51 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 		return "", err
 	}
 
-	meta := vmMeta{
-		Name:          spec.Name,
-		Source:        source,
-		Preset:        spec.Preset,
-		OS:            osName,
-		Network:       network,
-		BridgeIf:      bridgeIf,
-		AutoStart:     spec.AutoStart,
-		CreatedByTool: true,
-		CreatedAt:     time.Now().UTC(),
-	}
-	if err := p.meta.save(meta); err != nil {
-		p.rollbackCreate(ctx, spec.Name)
-		return "", err
-	}
 	if osName != "" {
 		p.setCachedOS(spec.Name, osName)
 	}
 
 	id := EngineName + "/" + string(engine.KindVM) + "/" + spec.Name
-	if spec.StartAfterCreate {
-		if err := ctx.Err(); err != nil {
-			p.rollbackCreate(ctx, spec.Name)
-			return "", err
+	fail := func(err error) (string, error) {
+		if p.rollbackCreate(ctx, spec.Name) != nil && ctx.Err() == nil {
+			err = fmt.Errorf("%w. The unfinished virtual machine could not be removed: delete it", err)
 		}
-		report("starting", 85)
+		return "", err
+	}
+	running := false
+	if spec.Login != nil {
+		report("login", 75)
+		if err := p.setLogin(ctx, spec.Name, *spec.Login); err != nil {
+			return fail(err)
+		}
+		if m, ok, err := p.meta.load(spec.Name); err == nil && ok {
+			meta = m // it may have been changed meanwhile
+		}
+		meta.LoginUser, meta.Unfinished = spec.Login.User, false
+		if err := p.meta.save(meta); err != nil {
+			return fail(err)
+		}
+		running = true
+		if !spec.StartAfterCreate || network != "nat" {
+			st, _, _ := p.runner.loadState(spec.Name)
+			if err := p.Stop(ctx, id); err != nil {
+				return fail(err)
+			}
+			if st.PID > 0 {
+				if err := waitGone(ctx, st.PID); err != nil {
+					return fail(err)
+				}
+			}
+			running = false
+		}
+	}
+	if spec.StartAfterCreate && !running {
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+		report("starting", 90)
 		if err := p.Start(ctx, id); err != nil {
-			p.rollbackCreate(ctx, spec.Name)
-			return "", err
+			return fail(err)
 		}
 	}
 
@@ -724,18 +782,30 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 	return id, nil
 }
 
-func (p *Provider) rollbackCreate(ctx context.Context, name string) {
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
+// rollbackCreate removes a VM whose creation failed. When that fails too, its
+// settings stay, so that the mark of an unfinished VM is never lost.
+func (p *Provider) rollbackCreate(ctx context.Context, name string) error {
+	ctx = context.WithoutCancel(ctx)
 	if st, ok, _ := p.runner.loadState(name); ok && pidAlive(st.PID) {
-		_ = p.cli.Stop(rctx, name)
+		sctx, cancel := context.WithTimeout(ctx, p.rollbackStop)
+		err := p.cli.Stop(sctx, name)
+		cancel()
+		// Only the process that really holds the VM: the PID may be reused.
+		if pid, running, perr := p.ownPID(name); err != nil && perr == nil && running && pid > 0 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		_ = waitGone(ctx, st.PID)
 	}
-	if err := p.cli.Delete(rctx, name); err != nil {
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := p.cli.Delete(dctx, name); err != nil {
 		slog.Warn("tart create rollback delete failed", "vm", name, "err", err)
+		return err
 	}
 	_ = p.runner.removeAll(name)
 	_ = p.meta.delete(name)
 	p.clearCachedIP(name)
+	return nil
 }
 
 // detectBridgeInterfaces returns active Ethernet/Wi-Fi host interfaces (`en*`)
