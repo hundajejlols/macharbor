@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/hundajejlols/macharbor/internal/auth"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 const cookieName = "mh_session"
@@ -79,7 +80,7 @@ func (s *server) requireAuth(next http.Handler) http.Handler {
 			}
 		}
 		ctx := context.WithValue(r.Context(), ctxKey{}, authCtx{token: token, session: sess})
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(tasklog.WithUser(ctx, sess.Username)))
 	})
 }
 

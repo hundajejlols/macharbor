@@ -33,7 +33,7 @@ func (p *Provider) SetAutoStart(ctx context.Context, id string, on bool) error {
 }
 
 // AutoStart starts the VMs chosen to start with the Mac.
-func (p *Provider) AutoStart(ctx context.Context) {
+func (p *Provider) AutoStart(ctx context.Context, record engine.StartRecorder) {
 	if !p.Status(ctx).Available {
 		return
 	}
@@ -54,7 +54,8 @@ func (p *Provider) AutoStart(ctx context.Context) {
 		if !meta.AutoStart || rec.Running {
 			continue
 		}
-		if err := p.Start(ctx, EngineName+"/"+string(engine.KindVM)+"/"+rec.Name); err != nil {
+		start := func() error { return p.Start(ctx, EngineName+"/"+string(engine.KindVM)+"/"+rec.Name) }
+		if err := record(rec.Name, start); err != nil {
 			slog.Error("start VM automatically", "vm", rec.Name, "err", err)
 			continue
 		}

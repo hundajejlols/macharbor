@@ -18,7 +18,7 @@
   .notices {
     position: fixed;
     right: var(--sp-4);
-    bottom: var(--sp-4);
+    bottom: calc(var(--sp-4) + var(--tasks-h, 0px));
     z-index: 50;
     display: grid;
     gap: var(--sp-2);

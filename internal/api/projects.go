@@ -30,8 +30,7 @@ func (s *server) handleProjectAction(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.freeProject(ctx, w, p, project); !ok {
 		return
 	}
-	if err := run(ctx, project); err != nil {
-		writeError(w, err)
+	if !s.run(ctx, w, r.PathValue("action"), kindCompose, project, func() error { return run(ctx, project) }) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -68,8 +67,7 @@ func (s *server) handleProjectRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	forget := s.forgetter(ctx, ids)
-	if err := p.RemoveProject(ctx, project); err != nil {
-		writeError(w, err)
+	if !s.run(ctx, w, "delete", kindCompose, project, func() error { return p.RemoveProject(ctx, project) }) {
 		return
 	}
 	forget()

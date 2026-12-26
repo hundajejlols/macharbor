@@ -275,11 +275,14 @@ type ISOEjector interface {
 	EjectISO(ctx context.Context, id string) error
 }
 
+// StartRecorder runs start, which starts the VM name, and records how it went.
+type StartRecorder func(name string, start func() error) error
+
 // AutoStarter is implemented by providers whose VMs can start with the Mac.
 type AutoStarter interface {
 	SetAutoStart(ctx context.Context, id string, on bool) error
 	// AutoStart starts the chosen VMs; one that fails is logged and skipped.
-	AutoStart(ctx context.Context)
+	AutoStart(ctx context.Context, record StartRecorder)
 }
 
 // VMArchive is what makes up a virtual machine on disk.

@@ -71,7 +71,7 @@ func TestManagerStartProgressDone(t *testing.T) {
 		t.Fatalf("expected nil Current() before any job, got %+v", cur)
 	}
 
-	started, err := m.Start(engine.VMSpec{
+	started, err := m.Start(context.Background(), engine.VMSpec{
 		Engine: "tart",
 		Name:   "mhbtest-ubuntu",
 		Source: "ghcr.io/cirruslabs/ubuntu:latest",
@@ -110,7 +110,7 @@ func TestManagerStartProgressDone(t *testing.T) {
 	}
 
 	// Second concurrent Start must fail with ConflictError.
-	_, err = m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-second"})
+	_, err = m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-second"})
 	var ce *engine.ConflictError
 	if !errors.As(err, &ce) {
 		t.Fatalf("expected ConflictError on concurrent Start, got %v", err)
@@ -173,7 +173,7 @@ func TestManagerCancelTriggersRollback(t *testing.T) {
 	m := New(engine.NewRegistry(p))
 	defer m.Close(time.Second)
 
-	job1, err := m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-cancel"})
+	job1, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-cancel"})
 	if err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestManagerCancelTriggersRollback(t *testing.T) {
 	}
 
 	// A new job must be allowed to start after cancellation completes.
-	job2, err := m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-after-cancel"})
+	job2, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-after-cancel"})
 	if err != nil {
 		t.Fatalf("expected new Start to succeed after cancel, got %v", err)
 	}
@@ -211,7 +211,7 @@ func TestManagerCancelTriggersRollback(t *testing.T) {
 // The page shows the step for the login also after a reload.
 func TestJobSaysThatItSetsALogin(t *testing.T) {
 	m := New(engine.NewRegistry(&fakeVMProvider{name: "tart", createFn: func(context.Context, engine.VMSpec, func(string, int)) (string, error) { return "x", nil }}))
-	j, err := m.Start(engine.VMSpec{Engine: "tart", Name: "a", Login: &engine.VMLogin{User: "bob", Password: "Own-secret-9"}})
+	j, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "a", Login: &engine.VMLogin{User: "bob", Password: "Own-secret-9"}})
 	if err != nil || !j.Login {
 		t.Fatalf("job = %+v, %v", j, err)
 	}
@@ -222,7 +222,7 @@ func TestManagerUnknownEngineInvalid(t *testing.T) {
 	m := New(engine.NewRegistry())
 	defer m.Close(time.Second)
 
-	_, err := m.Start(engine.VMSpec{Engine: "nonexistent", Name: "mhbtest-bad"})
+	_, err := m.Start(context.Background(), engine.VMSpec{Engine: "nonexistent", Name: "mhbtest-bad"})
 	if !errors.Is(err, engine.ErrInvalid) {
 		t.Fatalf("expected engine.ErrInvalid for unknown engine, got %v", err)
 	}
@@ -241,7 +241,7 @@ func TestManagerFailureState(t *testing.T) {
 	m := New(engine.NewRegistry(p))
 	defer m.Close(time.Second)
 
-	if _, err := m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-fail"}); err != nil {
+	if _, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-fail"}); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
 
@@ -268,7 +268,7 @@ func TestManagerCancelErrors(t *testing.T) {
 		t.Fatalf("expected ErrNotFound for unknown job ID, got %v", err)
 	}
 
-	job, err := m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-quick"})
+	job, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-quick"})
 	if err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestManagerCloseCancelsAndWaits(t *testing.T) {
 	}
 	m := New(engine.NewRegistry(p))
 
-	if _, err := m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-close"}); err != nil {
+	if _, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-close"}); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
 	<-inFlight
@@ -310,7 +310,7 @@ func TestManagerCloseCancelsAndWaits(t *testing.T) {
 		t.Fatalf("expected state %q after Close, got %+v", StateCancelled, cur)
 	}
 
-	_, err := m.Start(engine.VMSpec{Engine: "tart", Name: "mhbtest-after-close"})
+	_, err := m.Start(context.Background(), engine.VMSpec{Engine: "tart", Name: "mhbtest-after-close"})
 	var ce *engine.ConflictError
 	if !errors.As(err, &ce) {
 		t.Fatalf("expected ConflictError after Close, got %v", err)

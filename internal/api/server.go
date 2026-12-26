@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/auth"
@@ -15,6 +16,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/hoststats"
 	"github.com/hundajejlols/macharbor/internal/metrics"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 	"github.com/hundajejlols/macharbor/internal/vmid"
 	"github.com/hundajejlols/macharbor/internal/vmjob"
 	"github.com/hundajejlols/macharbor/web"
@@ -94,6 +96,8 @@ type Options struct {
 	// Update reports and installs newer releases for /api/update; nil means
 	// the check is off (serve --no-update-check).
 	Update UpdateSource
+	// Tasks is the task log that the panel shows; nil means an empty one.
+	Tasks *tasklog.Log
 	// Backups serves /api/backups; nil means they are not available.
 	Backups Backups
 }
@@ -143,6 +147,9 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	}
 	if opts.WorkloadsTimeout <= 0 {
 		opts.WorkloadsTimeout = defaultWorkloadsTimeout
+	}
+	if opts.Tasks == nil {
+		opts.Tasks = tasklog.Open("")
 	}
 	if opts.Metrics == nil {
 		opts.Metrics = metrics.NewStore()
@@ -208,6 +215,7 @@ type server struct {
 	opts           Options
 	bcryptSem      chan struct{}
 	displayTickets *displayTicketStore
+	names          atomic.Pointer[map[string]string] // workload ID -> name
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -224,31 +232,51 @@ func writeErrMsg(w http.ResponseWriter, code int, msg string) {
 
 // writeError maps an error to an HTTP status and JSON body.
 func writeError(w http.ResponseWriter, err error) {
+	code, body := errorAnswer(err)
+	if code == http.StatusInternalServerError {
+		slog.Error("internal error", "err", err)
+	}
+	writeJSON(w, code, body)
+}
+
+// answer is an error with a ready answer for the user.
+type answer struct {
+	code int
+	msg  string
+}
+
+func (a answer) Error() string { return a.msg }
+
+// errorAnswer is the HTTP status and the JSON body for an error; body["error"]
+// is safe to show.
+func errorAnswer(err error) (code int, body map[string]string) {
+	var an answer
 	var ee *execx.ExitError
 	var ie *engine.InvalidError
 	var ce *engine.ConflictError
+	msg := func(code int, s string) (int, map[string]string) { return code, map[string]string{"error": s} }
 	switch {
+	case errors.As(err, &an):
+		return msg(an.code, an.msg)
 	case errors.As(err, &ie):
-		writeErrMsg(w, http.StatusBadRequest, "Invalid data: "+ie.Detail)
+		return msg(http.StatusBadRequest, "Invalid data: "+ie.Detail)
 	case errors.As(err, &ce):
-		body := map[string]string{"error": ce.Detail}
+		code, body = msg(http.StatusConflict, ce.Detail)
 		if ce.Field != "" {
 			body["field"] = ce.Field
 		}
-		writeJSON(w, http.StatusConflict, body)
+		return code, body
 	case errors.Is(err, engine.ErrInvalid):
-		writeErrMsg(w, http.StatusBadRequest, "Invalid data")
+		return msg(http.StatusBadRequest, "Invalid data")
 	case errors.Is(err, engine.ErrNotFound):
 		// The wrapped ID is not echoed back.
-		writeErrMsg(w, http.StatusNotFound, "Object not found")
+		return msg(http.StatusNotFound, "Object not found")
 	case errors.Is(err, engine.ErrUnsupported):
-		writeErrMsg(w, http.StatusNotImplemented, "Operation not supported")
+		return msg(http.StatusNotImplemented, "Operation not supported")
 	case errors.As(err, &ee):
-		writeErrMsg(w, http.StatusBadGateway, ee.Error())
-	default:
-		slog.Error("internal error", "err", err)
-		writeErrMsg(w, http.StatusInternalServerError, "Internal error")
+		return msg(http.StatusBadGateway, ee.Error())
 	}
+	return msg(http.StatusInternalServerError, "Internal error")
 }
 
 // decodeBody reads a JSON body (<=1 MiB, unknown fields rejected).

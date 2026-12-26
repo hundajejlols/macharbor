@@ -105,12 +105,21 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			ctx, cancel := context.WithTimeout(r.Context(), s.opts.WorkloadsTimeout)
 			defer cancel()
-			p, err := WorkloadsPayload(ctx, s.reg)
+			p, err := s.payload(ctx)
 			results <- result{p, err} // buffered(1), at most one in flight
 		}()
 	}
 
-	if !sendHost() {
+	changed, stopWatch := s.opts.Tasks.Watch()
+	defer stopWatch()
+	var seen int64
+	sendTasks := func() bool {
+		c := s.opts.Tasks.Since(seen)
+		seen = c.Rev
+		return send("tasks", c)
+	}
+
+	if !sendHost() || !sendTasks() {
 		return
 	}
 	startFetch()
@@ -129,6 +138,10 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-hostT.C:
 			if !sendHost() {
+				return
+			}
+		case <-changed:
+			if !sendTasks() {
 				return
 			}
 		case <-wlT.C:

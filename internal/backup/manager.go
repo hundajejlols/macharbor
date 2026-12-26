@@ -16,6 +16,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/auth"
 	"github.com/hundajejlols/macharbor/internal/dockerapi"
 	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 // InternalLabel marks containers that MacHarbor creates for itself; the panel
@@ -72,6 +73,7 @@ type Options struct {
 	Home          string
 	Version       string
 	Now           func() time.Time
+	Tasks         *tasklog.Log // records the jobs; nil: not recorded
 }
 
 // Job states.
@@ -115,6 +117,7 @@ type Manager struct {
 	mu       sync.Mutex
 	settings settings
 	job      *Job
+	task     *tasklog.Handle    // of the running job
 	cancel   context.CancelFunc // of the running job
 	blocked  map[string]bool    // workload IDs of the running job
 	closing  bool
@@ -315,8 +318,9 @@ type task struct {
 	restart func()
 }
 
-// begin reserves the one job slot.
-func (m *Manager) begin(j Job) (*task, context.Context, error) {
+// begin reserves the one job slot. The job outlives ctx, which only names the
+// user.
+func (m *Manager) begin(ctx context.Context, j Job) (*task, context.Context, error) {
 	folder, err := m.folder()
 	if err != nil {
 		return nil, nil, err
@@ -338,7 +342,7 @@ func (m *Manager) begin(j Job) (*task, context.Context, error) {
 	if m.job != nil {
 		j.Seq = m.job.Seq + 1
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.job, m.cancel, m.blocked = &j, cancel, map[string]bool{}
 	return &task{m: m, folder: folder, j: journal{Action: j.Action, Name: j.Name, Folder: folder}}, ctx, nil
 }
@@ -362,6 +366,10 @@ func (m *Manager) lastJob() *Job {
 // returned channel.
 func (m *Manager) run(t *task, ctx context.Context, work func() (result string, err error)) <-chan Job {
 	ended := make(chan Job, 1)
+	m.mu.Lock()
+	m.task = m.o.Tasks.Begin(ctx, m.job.Action, logKind(t.j.Kind), m.job.Name)
+	m.progressLocked()
+	m.mu.Unlock()
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
@@ -383,8 +391,14 @@ func (m *Manager) run(t *task, ctx context.Context, work func() (result string, 
 			j.State, j.Error = JobFailed, userMessage(err)
 			slog.Error("backup job failed", "action", j.Action, "name", j.Name, "err", err)
 		}
+		cutOff := m.closing && err != nil && t.j.Before != "" // a restore, not canceled by the user
+		if cutOff {
+			m.task.End(tasklog.StateFailed, userMessage(err), j.Notes...)
+		} else {
+			m.task.End(j.State, j.Error, j.Notes...)
+		}
 		ended <- *j
-		if m.closing && err != nil && t.j.Before != "" {
+		if cutOff {
 			// Nobody can read the message any more; repeat it after the start.
 			_ = m.saveJournal(journal{Action: t.j.Action, Name: t.j.Name, Before: t.j.Before})
 			return
@@ -394,22 +408,41 @@ func (m *Manager) run(t *task, ctx context.Context, work func() (result string, 
 	return ended
 }
 
+// logKind is the kind of an object in the task log.
+func logKind(kind string) string {
+	if isVM(kind) {
+		return string(engine.KindVM)
+	}
+	return kind
+}
+
+func (m *Manager) progressLocked() {
+	percent := -1
+	if j := m.job; j.Total > 0 {
+		percent = int(min(j.Done, j.Total) * 100 / j.Total)
+	}
+	m.task.Progress(m.job.Step, percent)
+}
+
 func (t *task) step(s string) {
 	t.m.mu.Lock()
 	defer t.m.mu.Unlock()
 	t.m.job.Step = s
+	t.m.progressLocked()
 }
 
 func (t *task) add(n int64) {
 	t.m.mu.Lock()
 	defer t.m.mu.Unlock()
 	t.m.job.Done += n
+	t.m.progressLocked()
 }
 
 func (t *task) total(n int64) {
 	t.m.mu.Lock()
 	defer t.m.mu.Unlock()
 	t.m.job.Done, t.m.job.Total = 0, n
+	t.m.progressLocked()
 }
 
 func (t *task) note(s string) {

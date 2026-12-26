@@ -134,6 +134,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scroll-padding-bottom: calc(var(--tasks-h, 0px) + 8px); /* keyboard focus stays above the task log */
 }
 
 body {
@@ -416,7 +417,7 @@ textarea.input {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: calc(100vh - var(--chrome-h, 0px));
+  min-height: calc(100vh - var(--chrome-h, 0px) - var(--tasks-h, 0px));
   padding: 0 var(--pg-x) 32px;
 }
 

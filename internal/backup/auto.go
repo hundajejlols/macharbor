@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 // Auto is the user's choice of the daily run.
@@ -301,6 +302,10 @@ func (m *Manager) autoBackup(ctx context.Context, id string, keep int) (kind str
 			name = id
 		}
 		slog.Error("daily backup", "name", name, "err", err)
+		if ctx.Err() != nil || m.isClosing() {
+			return plan.Kind, Job{}, false
+		}
+		m.o.Tasks.Begin(ctx, "backup", logKind(plan.Kind), name).End(tasklog.StateFailed, userMessage(err))
 		return plan.Kind, Job{Name: name, State: JobFailed, Error: userMessage(err)}, true
 	}
 	if err != nil {

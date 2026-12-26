@@ -13,8 +13,8 @@ import (
 // it, and on another request it restarts the server into it (update.Runner).
 type UpdateSource interface {
 	Status() update.Status
-	Start(tag string) error
-	Restart() error
+	Start(ctx context.Context, tag string) error
+	Restart(ctx context.Context) error
 }
 
 // handleUpdate answers GET /api/update. Without a source (serve
@@ -40,7 +40,7 @@ func (s *server) handleUpdateStart(w http.ResponseWriter, r *http.Request) {
 		writeErrMsg(w, http.StatusConflict, "The update check is turned off")
 		return
 	}
-	if err := s.opts.Update.Start(req.Tag); err != nil {
+	if err := s.opts.Update.Start(r.Context(), req.Tag); err != nil {
 		writeUpdateError(w, err)
 		return
 	}
@@ -60,7 +60,7 @@ func (s *server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
 		writeErrMsg(w, http.StatusConflict, "A backup or restore is running. Restart when it has finished.")
 		return
 	}
-	if err := s.opts.Update.Restart(); err != nil {
+	if err := s.opts.Update.Restart(r.Context()); err != nil {
 		writeUpdateError(w, err)
 		return
 	}

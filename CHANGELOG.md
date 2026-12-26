@@ -6,6 +6,11 @@ things.
 
 ## [Unreleased]
 
+- **Tasks:** a bar at the bottom of the panel lists what MacHarbor did and does: starts,
+  stops, new and deleted objects, backups, restores and updates, with the time, the user
+  and the result. A running task shows its progress; click a task to see why it failed.
+  The last 500 tasks are kept, also over a restart.
+
 ## [0.6.0] - 2026-12-26
 
 Backups for virtual machines, and a login of your own from the start. Use **Update**

@@ -3,6 +3,7 @@ package tart
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +47,15 @@ func TestAutoStartStartsOnlyChosenVMs(t *testing.T) {
 	if err := p.SetAutoStart(ctx, "tart/vm/unknown", true); !errors.Is(err, engine.ErrNotFound) {
 		t.Fatalf("unknown VM: %v", err)
 	}
-	p.AutoStart(ctx)
+	var told []string
+	p.AutoStart(ctx, func(name string, start func() error) error {
+		err := start()
+		told = append(told, fmt.Sprintf("%s %v", name, err == nil))
+		return err
+	})
+	if got := strings.Join(told, ", "); got != "a-broken false, b-good true" {
+		t.Fatalf("recorded %q", got)
+	}
 	b, _ := os.ReadFile(log)
 	if got := strings.Fields(string(b)); strings.Join(got, ",") != "a-broken,b-good" {
 		t.Fatalf("started %q", got)

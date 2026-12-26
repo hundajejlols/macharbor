@@ -25,12 +25,12 @@ const (
 var errBadSettings = engine.Conflict("The backup is damaged: the settings of a container cannot be read.")
 
 // StartRestore brings a backup back.
-func (m *Manager) StartRestore(_ context.Context, id, mode string) error {
+func (m *Manager) StartRestore(ctx context.Context, id, mode string) error {
 	if mode != ModeCopy && mode != ModeReplace {
 		return engine.Invalid("mode must be copy or replace")
 	}
 	last := m.lastJob()
-	t, ctx, err := m.begin(Job{Action: mode, CanCancel: mode == ModeCopy, Step: "Checking the backup"})
+	t, ctx, err := m.begin(ctx, Job{Action: mode, CanCancel: mode == ModeCopy, Step: "Checking the backup"})
 	if err != nil {
 		return err
 	}

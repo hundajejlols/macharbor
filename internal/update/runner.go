@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 // The states of a Runner besides the Installer's steps ("downloading",
@@ -36,6 +38,7 @@ var (
 // the old version keeps running until Restart is called.
 type Runner struct {
 	RestartDelay time.Duration // default 2s; set it before Start
+	Tasks        *tasklog.Log  // records updates and restarts; set it before Start
 
 	ctx     context.Context
 	checker *Checker
@@ -47,6 +50,7 @@ type Runner struct {
 	state string
 	err   string
 	offer Status // what the user confirmed
+	task  *tasklog.Handle
 }
 
 // NewRunner returns a Runner for the release that c offers. Cancelling ctx
@@ -74,8 +78,8 @@ func (r *Runner) Status() Status {
 
 // Start begins to install release tag and returns at once; Status tells how
 // it goes. tag must be the release that is offered now, so that a page opened
-// long ago cannot install something the user did not see.
-func (r *Runner) Start(tag string) error {
+// long ago cannot install something the user did not see. ctx only names the user.
+func (r *Runner) Start(ctx context.Context, tag string) error {
 	offer := r.checker.Status()
 	if offer.Method == "brew" {
 		return ErrBrew
@@ -92,6 +96,7 @@ func (r *Runner) Start(tag string) error {
 		return ErrNotOffered
 	}
 	r.state, r.err, r.offer = "downloading", "", offer
+	r.task = r.Tasks.Begin(ctx, "update", "panel", tag)
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
@@ -102,8 +107,8 @@ func (r *Runner) Start(tag string) error {
 
 // Restart restarts the server into the update that Start installed. It returns
 // before the restart; Status tells when there is none after all, because the
-// binary was changed since the install.
-func (r *Runner) Restart() error {
+// binary was changed since the install. ctx only names the user.
+func (r *Runner) Restart(ctx context.Context) error {
 	if err := r.waiting(); err != nil {
 		return err
 	}
@@ -113,6 +118,7 @@ func (r *Runner) Restart() error {
 	if err := r.waitingLocked(); err != nil { // another request was faster
 		return err
 	}
+	r.task = r.Tasks.Begin(ctx, "restart", "panel", r.offer.Latest)
 	if err == nil && v != r.offer.Latest {
 		err = fmt.Errorf("the installed binary is now %s. Try again.", v)
 	}
@@ -157,12 +163,18 @@ func (r *Runner) setState(state string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.state = state
+	r.task.Progress(state, -1)
 }
 
 // fail records why the update to tag ended. The caller holds mu.
 func (r *Runner) fail(tag string, err error) {
 	slog.Warn("update failed", "to", tag, "err", err)
 	r.state, r.err = stateFailed, strings.TrimPrefix(err.Error(), "update: ")
+	if r.ctx.Err() != nil {
+		r.task.End(tasklog.StateCanceled, "")
+		return
+	}
+	r.task.End(tasklog.StateFailed, r.err)
 }
 
 func (r *Runner) run(tag string) {
@@ -175,6 +187,7 @@ func (r *Runner) run(tag string) {
 	}
 	slog.Info("update installed, waiting for a restart", "from", r.in.Current, "to", tag)
 	r.state, r.err = stateInstalled, ""
+	r.task.End(tasklog.StateDone, "")
 }
 
 func (r *Runner) restartSoon() {
@@ -186,9 +199,12 @@ func (r *Runner) restartSoon() {
 	case <-time.After(delay):
 	case <-r.ctx.Done():
 	}
-	if r.ctx.Err() == nil { // the user's own stop wins
-		r.restart()
+	if r.ctx.Err() != nil { // the user's own stop wins
+		r.task.End(tasklog.StateCanceled, "")
+		return
 	}
+	r.task.End(tasklog.StateDone, "")
+	r.restart()
 }
 
 func (r *Runner) install(tag string) error {

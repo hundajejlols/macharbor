@@ -361,7 +361,7 @@ func (p *Provider) CleanUp() {
 }
 
 // AutoStart boots the VMs that start with the Mac.
-func (p *Provider) AutoStart(ctx context.Context) {
+func (p *Provider) AutoStart(ctx context.Context, record engine.StartRecorder) {
 	vms, err := p.store.List()
 	if err != nil {
 		slog.Warn("list QEMU VMs", "err", err)
@@ -374,7 +374,8 @@ func (p *Provider) AutoStart(ctx context.Context) {
 		if !c.AutoStart || !p.finished(c.Name) || p.runner.alive(c.Name) {
 			continue
 		}
-		if _, err := p.runner.Start(ctx, c); err != nil {
+		start := func() error { _, err := p.runner.Start(ctx, c); return err }
+		if err := record(c.Name, start); err != nil {
 			slog.Error("start VM automatically", "vm", c.Name, "err", err)
 			continue
 		}

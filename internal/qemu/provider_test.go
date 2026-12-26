@@ -215,7 +215,15 @@ func TestProviderAutoStartContinuesOnSingleFailure(t *testing.T) {
 	if err := p.SetAutoStart(context.Background(), workloadID("c-off"), false); err != nil {
 		t.Fatal(err)
 	}
-	p.AutoStart(context.Background())
+	told := map[string]bool{}
+	p.AutoStart(context.Background(), func(name string, start func() error) error {
+		err := start()
+		told[name] = err == nil
+		return err
+	})
+	if len(told) != 2 || told["a-broken"] || !told["b-good"] {
+		t.Errorf("recorded %v", told)
+	}
 	for n, want := range map[string]engine.State{"a-broken": engine.StateStopped, "b-good": engine.StateRunning, "c-off": engine.StateStopped} {
 		if got := p.runner.Status(context.Background(), n); got != want {
 			t.Errorf("%s = %q, want %q", n, got, want)

@@ -120,7 +120,7 @@ func (f *fakeISOProvider) SetAutoStart(_ context.Context, id string, on bool) er
 	f.autoStart = fmt.Sprint(id, on)
 	return nil
 }
-func (f *fakeISOProvider) AutoStart(context.Context) {}
+func (f *fakeISOProvider) AutoStart(context.Context, engine.StartRecorder) {}
 
 func TestSetAutoStart(t *testing.T) {
 	p := &fakeISOProvider{}

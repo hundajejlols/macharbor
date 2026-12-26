@@ -5,6 +5,7 @@
 // else means the server is unreachable or restarting, and we reconnect while
 // showing a "Reconnecting…" indicator.
 import { api, request } from './api.js';
+import { mergeTasks } from './tasks.js';
 
 const RETRY_MS = 3000;
 
@@ -12,6 +13,7 @@ export const live = $state({
   host: null,
   engines: [],
   workloads: [],
+  tasks: [], // task log, newest first
   loaded: false, // first workloads payload received
   error: '', // last server-side sampling error
   reconnecting: false,
@@ -37,6 +39,9 @@ function open() {
     live.host = JSON.parse(e.data);
   });
   es.addEventListener('workloads', (e) => applyPayload(JSON.parse(e.data)));
+  es.addEventListener('tasks', (e) => {
+    live.tasks = mergeTasks(live.tasks, JSON.parse(e.data));
+  });
   // The server's own `event: error` (a MessageEvent with data) shares its
   // name with the connection error event (a plain Event without data).
   es.addEventListener('error', (e) => {
@@ -90,6 +95,7 @@ export function reset() {
   live.host = null;
   live.engines = [];
   live.workloads = [];
+  live.tasks = [];
   live.loaded = false;
   live.error = '';
 }

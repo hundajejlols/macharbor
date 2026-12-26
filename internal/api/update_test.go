@@ -22,14 +22,14 @@ type fakeUpdate struct {
 
 func (f fakeUpdate) Status() update.Status { return f.s }
 
-func (f fakeUpdate) Start(tag string) error {
+func (f fakeUpdate) Start(_ context.Context, tag string) error {
 	if f.started != nil {
 		*f.started = append(*f.started, tag)
 	}
 	return f.err
 }
 
-func (f fakeUpdate) Restart() error { return f.Start("restart") }
+func (f fakeUpdate) Restart(ctx context.Context) error { return f.Start(ctx, "restart") }
 
 func decodeStatus(t *testing.T, body []byte) map[string]any {
 	t.Helper()

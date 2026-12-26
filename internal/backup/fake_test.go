@@ -21,6 +21,7 @@ import (
 
 	"github.com/hundajejlols/macharbor/internal/dockerapi"
 	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 // files is the content of a volume or of the files changed in a container.
@@ -846,6 +847,7 @@ func (v *fakeVMs) PrepareVM(_ context.Context, dir, name string, settings []byte
 
 // env is a manager over the fakes.
 type env struct {
+	tasks      *tasklog.Log
 	tart, qemu *fakeVMs
 	t          *testing.T
 	m          *Manager
@@ -877,7 +879,7 @@ func newEnv(t *testing.T) *env {
 func (e *env) open() {
 	m, err := New(Options{
 		Docker: e.d, Machines: e.machines, VMs: []engine.VMArchiver{e.tart, e.qemu}, DataDir: e.dataDir, DefaultFolder: e.folder,
-		ComposeDir: filepath.Join(e.dataDir, "compose"), Home: e.home, Version: "test",
+		ComposeDir: filepath.Join(e.dataDir, "compose"), Home: e.home, Version: "test", Tasks: e.tasks,
 		Now: func() time.Time { e.now = e.now.Add(time.Second); return e.now },
 	})
 	if err != nil {

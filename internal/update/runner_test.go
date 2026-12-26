@@ -40,14 +40,14 @@ func newRunnerEnv(t *testing.T) *runnerEnv {
 
 func (e *runnerEnv) start(t *testing.T) {
 	t.Helper()
-	if err := e.Start(newTag); err != nil {
+	if err := e.Start(context.Background(), newTag); err != nil {
 		t.Fatalf("Start = %v", err)
 	}
 }
 
 func (e *runnerEnv) restart(t *testing.T) {
 	t.Helper()
-	if err := e.Restart(); err != nil {
+	if err := e.Restart(context.Background()); err != nil {
 		t.Fatalf("Restart = %v", err)
 	}
 }
@@ -80,7 +80,7 @@ func TestRunnerInstallsThenRestartsOnRequest(t *testing.T) {
 	}
 	e.start(t)
 	e.waitState(t, "downloading")
-	if err := e.Restart(); !errors.Is(err, ErrNotInstalled) {
+	if err := e.Restart(context.Background()); !errors.Is(err, ErrNotInstalled) {
 		t.Errorf("Restart during the download = %v, want ErrNotInstalled", err)
 	}
 	close(e.release.hold)
@@ -93,7 +93,7 @@ func TestRunnerInstallsThenRestartsOnRequest(t *testing.T) {
 	if n := e.restarts.Load(); n != 0 {
 		t.Fatalf("restarts = %d before anyone asked for one", n)
 	}
-	if err := e.Start(newTag); !errors.Is(err, ErrBusy) {
+	if err := e.Start(context.Background(), newTag); !errors.Is(err, ErrBusy) {
 		t.Errorf("Start after the install = %v, want ErrBusy", err)
 	}
 
@@ -105,10 +105,10 @@ func TestRunnerInstallsThenRestartsOnRequest(t *testing.T) {
 	if s := e.stateAtRestart.Load(); s != "restarting" {
 		t.Errorf("state at the restart = %q, want restarting", s)
 	}
-	if err := e.Start(newTag); !errors.Is(err, ErrBusy) {
+	if err := e.Start(context.Background(), newTag); !errors.Is(err, ErrBusy) {
 		t.Errorf("Start while restarting = %v, want ErrBusy", err)
 	}
-	if err := e.Restart(); !errors.Is(err, ErrNotInstalled) {
+	if err := e.Restart(context.Background()); !errors.Is(err, ErrNotInstalled) {
 		t.Errorf("second Restart = %v, want ErrNotInstalled", err)
 	}
 	if n := e.restarts.Load(); n != 1 {
@@ -118,7 +118,7 @@ func TestRunnerInstallsThenRestartsOnRequest(t *testing.T) {
 
 func TestRunnerRestartWithoutUpdate(t *testing.T) {
 	e := newRunnerEnv(t)
-	if err := e.Restart(); !errors.Is(err, ErrNotInstalled) {
+	if err := e.Restart(context.Background()); !errors.Is(err, ErrNotInstalled) {
 		t.Errorf("Restart = %v, want ErrNotInstalled", err)
 	}
 	e.Wait()
@@ -147,7 +147,7 @@ func TestRunnerRestartChecksBinary(t *testing.T) {
 			e.start(t)
 			e.Wait()
 			tc.change(t, e.in.Exe)
-			if err := e.Restart(); err != nil {
+			if err := e.Restart(context.Background()); err != nil {
 				t.Fatalf("Restart = %v", err)
 			}
 			e.Wait()
@@ -164,13 +164,13 @@ func TestRunnerRestartChecksBinary(t *testing.T) {
 func TestRunnerOffersOnlyLatest(t *testing.T) {
 	e := newRunnerEnv(t)
 	for _, tag := range []string{"", "v0.1.9", oldTag, "v0.3.0"} {
-		if err := e.Start(tag); !errors.Is(err, ErrNotOffered) {
+		if err := e.Start(context.Background(), tag); !errors.Is(err, ErrNotOffered) {
 			t.Errorf("Start(%q) = %v, want ErrNotOffered", tag, err)
 		}
 	}
 	// Nothing newer is known: the empty tag must not match the empty answer.
 	e.checker.state = savedState{}
-	if err := e.Start(""); !errors.Is(err, ErrNotOffered) {
+	if err := e.Start(context.Background(), ""); !errors.Is(err, ErrNotOffered) {
 		t.Errorf("Start without an offer = %v, want ErrNotOffered", err)
 	}
 	e.Wait()
@@ -182,7 +182,7 @@ func TestRunnerBusy(t *testing.T) {
 	e.release.hold = make(chan struct{})
 	defer close(e.release.hold)
 	e.start(t)
-	if err := e.Start(newTag); !errors.Is(err, ErrBusy) {
+	if err := e.Start(context.Background(), newTag); !errors.Is(err, ErrBusy) {
 		t.Errorf("second Start = %v, want ErrBusy", err)
 	}
 	e.stop()
@@ -213,7 +213,7 @@ func TestRunnerStatusNamesInstalledRelease(t *testing.T) {
 func TestRunnerBrew(t *testing.T) {
 	e := newRunnerEnv(t)
 	e.checker.Method = "brew"
-	if err := e.Start(newTag); !errors.Is(err, ErrBrew) {
+	if err := e.Start(context.Background(), newTag); !errors.Is(err, ErrBrew) {
 		t.Errorf("Start = %v, want ErrBrew", err)
 	}
 	e.Wait()
@@ -287,7 +287,7 @@ func TestRunnerStops(t *testing.T) {
 		if n := e.restarts.Load(); n != 0 {
 			t.Errorf("restarts = %d, want 0", n)
 		}
-		if err := e.Start(newTag); !errors.Is(err, context.Canceled) {
+		if err := e.Start(context.Background(), newTag); !errors.Is(err, context.Canceled) {
 			t.Errorf("Start after the stop = %v, want context.Canceled", err)
 		}
 	})
@@ -296,7 +296,7 @@ func TestRunnerStops(t *testing.T) {
 		e.start(t)
 		e.Wait()
 		e.stop()
-		if err := e.Restart(); !errors.Is(err, context.Canceled) {
+		if err := e.Restart(context.Background()); !errors.Is(err, context.Canceled) {
 			t.Errorf("Restart after the stop = %v, want context.Canceled", err)
 		}
 		if n := e.restarts.Load(); n != 0 {

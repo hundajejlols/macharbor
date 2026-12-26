@@ -33,6 +33,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/orbstack"
 	"github.com/hundajejlols/macharbor/internal/qemu"
 	"github.com/hundajejlols/macharbor/internal/tart"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 	"github.com/hundajejlols/macharbor/internal/update"
 	"github.com/hundajejlols/macharbor/internal/vmid"
 	"github.com/hundajejlols/macharbor/internal/vmjob"
@@ -221,9 +222,11 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	qemuProv.CleanUp()
 	reg := engine.NewRegistry(prov, tartProv, qemuProv)
 	reg.SetVMIDs(vmids)
+	tasks := tasklog.Open(filepath.Join(cfg.DataDir, "tasks.json"))
 	vmJobs := vmjob.New(reg)
+	vmJobs.Tasks = tasks
 	defer vmJobs.Close(8 * time.Second)
-	backups, err := openBackups(cfg, prov, reg.VMArchivers())
+	backups, err := openBackups(cfg, prov, reg.VMArchivers(), tasks)
 	if err != nil {
 		fmt.Fprintln(errw, "Error: backups:", err)
 		return 1
@@ -262,6 +265,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		}
 		updateCtx, stopUpdate := context.WithCancel(ctx)
 		runner := newUpdateRunner(updateCtx, checker, resolvedExe, func() { close(updated) })
+		runner.Tasks = tasks
 		defer func() { stopUpdate(); runner.Wait() }()
 		updateSource = runner
 	}
@@ -284,6 +288,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		HostBinDir:    hostBinDir,
 		Update:        updateSource,
 		Backups:       backups,
+		Tasks:         tasks,
 	}), netx.LocalPrefixes(), *allowTailscale)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
@@ -336,7 +341,9 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 		if err != nil {
 			slog.Warn("read the boot ID", "err", err)
 		}
-		reg.AutoStart(vmStartCtx, filepath.Join(cfg.DataDir, "autostart-boot"), boot)
+		reg.AutoStart(vmStartCtx, filepath.Join(cfg.DataDir, "autostart-boot"), boot, func(name string, start func() error) error {
+			return api.RunTask(vmStartCtx, tasks, "start", string(engine.KindVM), name, start)
+		})
 	}()
 	defer func() { stopVMStart(); <-vmStartDone }()
 
@@ -416,7 +423,7 @@ const (
 
 // openBackups sets up backups through OrbStack's Docker socket and the
 // engines of virtual machines.
-func openBackups(cfg config.Config, prov *orbstack.Provider, vms []engine.VMArchiver) (*backup.Manager, error) {
+func openBackups(cfg config.Config, prov *orbstack.Provider, vms []engine.VMArchiver, tasks *tasklog.Log) (*backup.Manager, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -434,6 +441,7 @@ func openBackups(cfg config.Config, prov *orbstack.Provider, vms []engine.VMArch
 		ComposeDir:    filepath.Join(cfg.DataDir, "compose"),
 		Home:          home,
 		Version:       version,
+		Tasks:         tasks,
 	})
 }
 

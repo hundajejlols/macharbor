@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
+	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
 // Job states.
@@ -39,6 +40,8 @@ type Job struct {
 // Manager runs at most one VM creation job at a time.
 type Manager struct {
 	reg *engine.Registry
+	// Tasks records the jobs; set it before Start. nil: not recorded.
+	Tasks *tasklog.Log
 
 	mu      sync.Mutex
 	seq     int
@@ -56,7 +59,8 @@ func New(reg *engine.Registry) *Manager {
 // Start validates the target VM engine and launches an asynchronous creation job.
 // It returns engine.ErrInvalid if the engine is unknown, or engine.ConflictError
 // if another VM creation job is already running or the manager is closing.
-func (m *Manager) Start(spec engine.VMSpec) (Job, error) {
+// The job outlives ctx, which only names the user.
+func (m *Manager) Start(ctx context.Context, spec engine.VMSpec) (Job, error) {
 	eng := strings.TrimSpace(spec.Engine)
 	if eng == "" {
 		return Job{}, engine.Invalid("VM engine is required")
@@ -81,7 +85,7 @@ func (m *Manager) Start(spec engine.VMSpec) (Job, error) {
 
 	m.seq++
 	id := fmt.Sprintf("vmjob-%d", m.seq)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	j := &Job{
 		ID:        id,
 		Engine:    eng,
@@ -105,6 +109,7 @@ func (m *Manager) Start(spec engine.VMSpec) (Job, error) {
 
 func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, id string, creator engine.VMCreator, spec engine.VMSpec) {
 	defer m.wg.Done()
+	task := m.Tasks.Begin(ctx, "create", string(engine.KindVM), spec.Name)
 
 	onProgress := func(stage string, pct int) {
 		if pct < 0 {
@@ -116,6 +121,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, id string,
 		if m.job != nil && m.job.ID == id && m.job.State == StateRunning {
 			m.job.Stage = stage
 			m.job.Percent = pct
+			task.Progress(stage, pct)
 		}
 		m.mu.Unlock()
 	}
@@ -141,14 +147,17 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, id string,
 		m.job.State = StateDone
 		m.job.Percent = 100
 		m.job.WorkloadID = workloadID
+		task.End(tasklog.StateDone, "")
 		slog.Info("vm creation job finished", "id", id, "engine", spec.Engine, "name", spec.Name, "workloadId", workloadID)
 	case cancelled:
 		m.job.State = StateCancelled
 		m.job.Error = ""
+		task.End(tasklog.StateCanceled, "")
 		slog.Info("vm creation job cancelled", "id", id, "engine", spec.Engine, "name", spec.Name)
 	default:
 		m.job.State = StateFailed
 		m.job.Error = userMessage(err)
+		task.End(tasklog.StateFailed, m.job.Error)
 		slog.Error("vm creation job failed", "id", id, "engine", spec.Engine, "name", spec.Name, "err", err)
 	}
 }

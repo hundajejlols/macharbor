@@ -39,7 +39,7 @@ func (s *server) handleVMCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &spec) {
 		return
 	}
-	job, err := s.opts.VMJobs.Start(spec)
+	job, err := s.opts.VMJobs.Start(r.Context(), spec)
 	if err != nil {
 		writeError(w, err)
 		return

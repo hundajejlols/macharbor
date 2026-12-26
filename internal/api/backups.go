@@ -157,8 +157,7 @@ func (s *server) handleBackupCancel(b Backups, w http.ResponseWriter, _ *http.Re
 
 func (s *server) handleBackupDelete(b Backups, w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := b.Delete(id); err != nil {
-		writeError(w, err)
+	if !s.run(r.Context(), w, "delete", "backup", id, func() error { return b.Delete(id) }) {
 		return
 	}
 	slog.Info("backup deleted", "user", current(r).session.Username, "remote", clientIP(r), "backup", id)

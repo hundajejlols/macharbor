@@ -3,6 +3,7 @@
   import ConfirmDelete from './components/ConfirmDelete.svelte';
   import Notices from './components/Notices.svelte';
   import WorkloadList from './components/WorkloadList.svelte';
+  import TaskBar from './components/TaskBar.svelte';
   import TopBar from './components/TopBar.svelte';
   import { dismissable } from './lib/dismiss.js';
   import { api, events } from './lib/api.js';
@@ -220,6 +221,7 @@
       {/key}
     </div>
   </div>
+  <TaskBar />
   {#if deleting}
     <ConfirmDelete workload={deleting} onclose={() => (deleting = null)} {ondeleted} />
   {/if}
@@ -268,7 +270,7 @@
   .tree {
     position: sticky;
     top: var(--chrome-h);
-    height: calc(100vh - var(--chrome-h));
+    height: calc(100vh - var(--chrome-h) - var(--tasks-h, 0px));
     overflow: auto;
     background: var(--surface);
     border-right: 1px solid var(--border);
@@ -285,7 +287,7 @@
       position: fixed;
       left: 0;
       top: var(--chrome-h);
-      bottom: 0;
+      bottom: var(--tasks-h, 0px);
       z-index: 15;
       width: min(320px, 85vw);
       height: auto;
@@ -304,7 +306,7 @@
     .tree-backdrop {
       display: block;
       position: fixed;
-      inset: var(--chrome-h) 0 0 0;
+      inset: var(--chrome-h) 0 var(--tasks-h, 0px) 0;
       z-index: 14;
       background: var(--backdrop);
     }

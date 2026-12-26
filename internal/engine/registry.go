@@ -194,14 +194,14 @@ func (r *Registry) ISOLibrary() (ISOLibrary, bool) {
 // AutoStart starts the VMs chosen to start with the Mac, once per boot: a VM
 // stopped by the user stays off when only MacHarbor restarts. The file at path
 // remembers the last boot.
-func (r *Registry) AutoStart(ctx context.Context, path, boot string) {
+func (r *Registry) AutoStart(ctx context.Context, path, boot string, record StartRecorder) {
 	if last, err := os.ReadFile(path); err == nil && boot != "" && string(last) == boot {
 		return
 	}
 	var wg sync.WaitGroup
 	for _, p := range r.providers {
 		if a, ok := p.(AutoStarter); ok {
-			wg.Go(func() { a.AutoStart(ctx) })
+			wg.Go(func() { a.AutoStart(ctx, record) })
 		}
 	}
 	wg.Wait()

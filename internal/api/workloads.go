@@ -56,7 +56,7 @@ func (s *server) handleEngines(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
-	p, err := WorkloadsPayload(r.Context(), s.reg)
+	p, err := s.payload(r.Context())
 	if err != nil {
 		writeError(w, err)
 		return
@@ -125,22 +125,20 @@ func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
 	defer cancel()
-	var err error
-	switch action {
-	case "start":
-		err = p.Start(ctx, id)
-	case "stop":
-		err = p.Stop(ctx, id)
-	case "restart":
-		err = p.Restart(ctx, id)
-	case "eject-iso":
-		err = engine.ErrUnsupported
+	if action == "eject-iso" {
+		err := engine.ErrUnsupported
 		if e, ok := p.(engine.ISOEjector); ok {
 			err = e.EjectISO(ctx, id)
 		}
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
-	if err != nil {
-		writeError(w, err)
+	do := map[string]func(context.Context, string) error{"start": p.Start, "stop": p.Stop, "restart": p.Restart}[action]
+	if !s.run(ctx, w, action, kindOf(id), s.nameOf(ctx, p, id), func() error { return do(ctx, id) }) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -159,8 +157,7 @@ func (s *server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ActionTimeout)
 	defer cancel()
 	forget := s.forgetter(ctx, []string{id})
-	if err := p.Remove(ctx, id); err != nil {
-		writeError(w, err)
+	if !s.run(ctx, w, "delete", kindOf(id), s.nameOf(ctx, p, id), func() error { return p.Remove(ctx, id) }) {
 		return
 	}
 	forget()
@@ -354,19 +351,20 @@ func (s *server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.CreateTimeout)
 	defer cancel()
-	id, err := c.CreateContainer(ctx, body.ContainerSpec)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if body.Console != nil {
+	var id string
+	if !s.run(ctx, w, "create", string(engine.KindContainer), body.Name, func() (err error) {
+		if id, err = c.CreateContainer(ctx, body.ContainerSpec); err != nil || body.Console == nil {
+			return err
+		}
 		key := consolelogin.ContainerKey(body.Name)
 		if err := s.opts.ConsoleLogins.SetHashed(key, body.Console.User, body.Console.Password); err != nil {
 			slog.Error("save console login", "key", key, "err", err)
 			s.rollback(id)
-			writeErrMsg(w, http.StatusInternalServerError, "Console login could not be saved; the container was removed")
-			return
+			return answer{http.StatusInternalServerError, "Console login could not be saved; the container was removed"}
 		}
+		return nil
+	}) {
+		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
@@ -404,17 +402,18 @@ func (s *server) handleCreateCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.CreateTimeout)
 	defer cancel()
-	if err := c.CreateCompose(ctx, body.Project, []byte(body.YAML)); err != nil {
-		writeError(w, err)
-		return
-	}
-	if body.Console != nil {
+	if !s.run(ctx, w, "create", kindCompose, body.Project, func() error {
+		if err := c.CreateCompose(ctx, body.Project, []byte(body.YAML)); err != nil || body.Console == nil {
+			return err
+		}
 		key := consolelogin.ComposeKey(body.Project)
 		if err := s.opts.ConsoleLogins.SetHashed(key, body.Console.User, body.Console.Password); err != nil {
 			slog.Error("save console login", "key", key, "err", err)
-			writeErrMsg(w, http.StatusInternalServerError, "Console login could not be saved; the project was created and its console uses the panel account")
-			return
+			return answer{http.StatusInternalServerError, "Console login could not be saved; the project was created and its console uses the panel account"}
 		}
+		return nil
+	}) {
+		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"project": body.Project})
 }
@@ -442,18 +441,19 @@ func (s *server) handleCreateMachine(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.opts.CreateTimeout)
 	defer cancel()
-	if err := c.CreateMachine(ctx, body.Distro, body.Name, user, password); err != nil {
-		writeError(w, err)
-		return
-	}
-	if body.Console != nil {
+	if !s.run(ctx, w, "create", string(engine.KindMachine), body.Name, func() error {
+		if err := c.CreateMachine(ctx, body.Distro, body.Name, user, password); err != nil || body.Console == nil {
+			return err
+		}
 		key := consolelogin.MachineKey(body.Name)
 		if err := s.opts.ConsoleLogins.SetLinux(key, user); err != nil {
 			slog.Error("save console login", "key", key, "err", err)
 			s.rollback(machineEngine + "/" + string(engine.KindMachine) + "/" + body.Name)
-			writeErrMsg(w, http.StatusInternalServerError, "Console login could not be saved; the machine was removed")
-			return
+			return answer{http.StatusInternalServerError, "Console login could not be saved; the machine was removed"}
 		}
+		return nil
+	}) {
+		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"name": body.Name})
 }

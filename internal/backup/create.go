@@ -32,7 +32,7 @@ func (m *Manager) StartBackup(ctx context.Context, id string, include []string) 
 // automatic one, keep is how many of the object's automatic backups stay.
 func (m *Manager) startBackup(ctx context.Context, id string, include []string, trigger string, keep int) (<-chan Job, error) {
 	last := m.lastJob()
-	t, jobCtx, err := m.begin(Job{Action: "backup", CanCancel: true, Step: "Preparing"})
+	t, jobCtx, err := m.begin(ctx, Job{Action: "backup", CanCancel: true, Step: "Preparing"})
 	if err != nil {
 		return nil, err
 	}
