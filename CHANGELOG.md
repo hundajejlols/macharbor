@@ -6,6 +6,13 @@ things.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+Backups for virtual machines, and a login of your own from the start. Use **Update**
+in the panel or run `macharbor update`; your account, settings and backups stay as
+they are. If automatic backups are on, running virtual machines now restart once a
+day at that time.
+
 - **Backups of virtual machines:** **Back up now** at every Tart and QEMU virtual
   machine copies its disk and settings. It shuts down, is cloned in a moment, and
   starts again while the copy is compressed. Restore it as a copy or in place of
@@ -17,6 +24,10 @@ things.
   cut its power. Needs Tart 2.12.0 or newer.
 - **The console of a virtual machine** asks for the user and password of the virtual
   machine itself. The separate console login for virtual machines is gone.
+
+Known limits: backups and the console were not tested with a macOS guest. macOS and
+custom Tart images still come with the user `admin` and the password `admin`: change
+it with `passwd`.
 
 ## [0.5.0] - 2026-12-25
 
