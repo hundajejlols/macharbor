@@ -11,6 +11,7 @@
   import { live, refresh, reset, start } from './lib/live.svelte.js';
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
+  import { RESTART_PATH } from './lib/restart.js';
   import { forgetUpdate, panelIsStale, updatedTo } from './lib/update.js';
   import { tick, untrack } from 'svelte';
   import { link, navigate, router } from './lib/router.svelte.js';
@@ -22,9 +23,10 @@
   import Login from './routes/Login.svelte';
   import Overview from './routes/Overview.svelte';
   import Project from './routes/Project.svelte';
+  import Restart from './routes/Restart.svelte';
   import Setup from './routes/Setup.svelte';
 
-  let phase = $state('loading'); // loading | setup | login | app
+  let phase = $state('loading'); // loading | setup | login | app | restart
   let username = $state('');
   let version = $state('');
   let expired = $state(false);
@@ -36,6 +38,10 @@
 
   async function boot() {
     bootError = '';
+    if (router.path === RESTART_PATH) {
+      phase = 'restart'; // needs no login
+      return;
+    }
     try {
       const me = await api.me();
       username = me.username;
@@ -56,6 +62,19 @@
     if (phase !== 'setup' && router.path === '/setup') navigate('/', { replace: true });
   }
   boot();
+
+  // The setup or the tab Server has asked for the restart test. Leaving it, also
+  // with the back button, asks the server who is logged in now.
+  $effect(() => {
+    const testing = router.path === RESTART_PATH;
+    untrack(() => {
+      if (testing) phase = 'restart';
+      else if (phase === 'restart') {
+        phase = 'loading';
+        boot();
+      }
+    });
+  });
 
   // Live data is stopped before the server session ends, and 401s during a
   // deliberate logout are not reported as an expired session.
@@ -180,6 +199,8 @@
   {#key username}
     <Setup account={username} onready={boot} />
   {/key}
+{:else if phase === 'restart'}
+  <Restart ondone={() => navigate('/', { replace: true })} />
 {:else if phase === 'login'}
   <Login {onlogin} {expired} />
 {:else}

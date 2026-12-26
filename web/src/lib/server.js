@@ -78,16 +78,18 @@ const FILEVAULT_STEPS = ['We opened Privacy & Security on the Mac. Choose FileVa
 const MOVING = ['waiting', 'applying', 'needs'];
 
 export const isSet = (it) => it.state === 'set' || it.state === 'done';
+// stillOn: also while an undo is on its way or has failed.
+export const stillOn = (it) => isSet(it) || Boolean(it.undo) && [...MOVING, 'failed'].includes(it.state);
 const possible = (it) => it.state !== 'unavailable';
 
 // blocked: automatic login does not work with an encrypted disk, and
 // MacHarbor never turns the encryption off.
-export const blocked = (it, view) => it.id === 'auto' && view.fileVault && !isSet(it);
+export const blocked = (it, view) => it.id === 'auto' && view.fileVault && !stillOn(it);
 
 export const moving = (view) => view.items.some((it) => MOVING.includes(it.state));
 
 // askable are the questions of Advanced.
-export const askable = (view) => view.items.filter((it) => possible(it) && !isSet(it) && !MOVING.includes(it.state));
+export const askable = (view) => view.items.filter((it) => possible(it) && !stillOn(it) && !MOVING.includes(it.state));
 
 // express is what one click changes.
 export const express = (view) => askable(view).filter((it) => !blocked(it, view)).map((it) => it.id);
@@ -121,7 +123,7 @@ export function warning(ids) {
 // how tells who makes a change.
 export function how(it, view) {
   if (!possible(it)) return { text: 'not on this Mac', tone: 'off' };
-  if (isSet(it)) return { text: 'already set', tone: 'off' };
+  if (stillOn(it)) return { text: 'already set', tone: 'off' };
   if (blocked(it, view)) return { text: 'stays off', tone: 'off' };
   const { way } = ABOUT[it.id];
   if (way === HAND) return { text: 'you, on the Mac', tone: 'hand' };
@@ -134,7 +136,13 @@ export function hint(id) {
   return way === PASSWORD ? 'Needs your Mac password, asked once for all such changes.' : 'No password needed.';
 }
 
-export const steps = (it, view) => [...(blocked(it, view) ? FILEVAULT_STEPS : []), ...(ABOUT[it.id].steps || [])];
+// What to do to put a switch back.
+const UNDO_STEPS = {
+  share: ['We opened Sharing in System Settings on the Mac.', 'Switch off Screen Sharing.'],
+  auto: ['We opened Users & Groups on the Mac.', 'Next to “Automatically log in as”, choose Off.'],
+};
+
+export const steps = (it, view) => (it.undo ? UNDO_STEPS[it.id] : [...(blocked(it, view) ? FILEVAULT_STEPS : []), ...(ABOUT[it.id].steps || [])]);
 
 // status is the line below the name; icon is a name for Icon.svelte.
 export function status(it, view) {
@@ -142,9 +150,11 @@ export function status(it, view) {
     case 'waiting':
       return { icon: 'clock', text: 'Waiting', detail: '' };
     case 'applying':
-      return { icon: 'refresh', text: 'Applying', detail: '' };
+      return { icon: 'refresh', text: it.undo ? 'Putting back' : 'Applying', detail: '' };
     case 'done':
       return { icon: 'check', text: 'Done', detail: '' };
+    case 'undone':
+      return { icon: 'check', text: 'Back to how it was', detail: '' };
     case 'set':
       return { icon: 'check', text: 'Already set', detail: '' };
     case 'needs':
@@ -160,7 +170,7 @@ export function status(it, view) {
 
 export function progress(view) {
   const n = (...states) => view.items.filter((it) => states.includes(it.state)).length;
-  const parts = [`${n('done', 'set')} done`];
+  const parts = [`${n('done', 'set', 'undone')} done`];
   if (n('waiting', 'applying')) parts.push(`${n('waiting', 'applying')} to go`);
   if (n('needs')) parts.push(`${n('needs')} needs you`);
   if (n('failed')) parts.push(`${n('failed')} failed`);
@@ -169,5 +179,24 @@ export function progress(view) {
 
 // again lists what "Try again" repeats: everything that failed in the same
 // password window, so macOS asks only once more.
-export const again = (id, view) =>
-  ABOUT[id].way === PASSWORD ? view.items.filter((it) => it.state === 'failed' && ABOUT[it.id].way === PASSWORD).map((it) => it.id) : [id];
+export function again(id, view) {
+  const undo = Boolean(view.items.find((it) => it.id === id).undo);
+  const same = (it) => it.state === 'failed' && ABOUT[it.id].way === PASSWORD && Boolean(it.undo) === undo;
+  return ABOUT[id].way === PASSWORD ? view.items.filter(same).map((it) => it.id) : [id];
+}
+
+// undoable are the settings that MacHarbor has changed and can put back.
+export const undoable = (view) => view.items.filter((it) => it.before !== undefined && stillOn(it) && !MOVING.includes(it.state));
+
+// lost are the settings that MacHarbor made and something turned off since,
+// for example an update of macOS. Automatic login cannot come back while the
+// disk is encrypted.
+export const lost = (view) => view.items.filter((it) => it.reset && !blocked(it, view));
+
+// wasBefore describes the value that undo goes back to.
+export function wasBefore({ id, before }) {
+  if (id === 'sleep') return `slept after ${before} min`;
+  if (id === 'saver') return before ? `started after ${Math.max(1, Math.round(before / 60))} min` : 'as macOS decides';
+  if (id === 'updates') return 'your earlier choice';
+  return 'off';
+}

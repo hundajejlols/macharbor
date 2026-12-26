@@ -59,11 +59,21 @@ browser. With only SSH, use a terminal instead:
 ```sh
 ~/macharbor/macharbor server          # show what is set
 ~/macharbor/macharbor server apply    # set everything that is possible
+~/macharbor/macharbor server undo     # put the values from before back
 ```
 
 OrbStack and Tailscale are opened by MacHarbor when it starts at login, once per
 login. With FileVault on, someone has to log in after each restart; on macOS 26
 you can unlock the Mac over SSH from your home network.
+
+**Undo:** the tab lists what MacHarbor has changed, with the value from before, and
+puts it back one by one or all at once. If an update of macOS turns a setting
+off, the tab says so and offers to turn it on again. Undo what you no longer
+want before you remove MacHarbor, because it keeps the old values.
+
+**Restart test:** the last step of the setup, and a button in the tab. The Mac
+restarts, and the page lists what came back by itself: automatic login,
+MacHarbor, OrbStack, Tailscale, SSH and Screen Sharing.
 
 > [!NOTE]
 > Automatic login leaves the Mac's local session unlocked for anyone with
@@ -84,8 +94,9 @@ you can unlock the Mac over SSH from your home network.
 Other commands:
 
 - `macharbor version` — print the installed version.
-- `macharbor server` and `macharbor server apply [item...]` — show or change what
-  makes this Mac a server.
+- `macharbor server`, `macharbor server apply [item...]` and
+  `macharbor server undo [item...]` — show, change or put back what makes this Mac
+  a server.
 - `macharbor update` — check, install, or roll back releases (see
   [Updating](updating.md)).
 - `macharbor admin set-password --user <name>` — set or change the panel

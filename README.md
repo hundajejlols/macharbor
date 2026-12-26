@@ -115,7 +115,8 @@ As of December 2026:
   Terminal/SSH).
 - **Server setup for the Mac:** one click, or a question for each thing, for no
   sleep, power recovery, macOS updates that wait, SSH, Screen Sharing and
-  automatic login; `macharbor server` does the same in a terminal.
+  automatic login, with undo and a restart test that shows what comes back;
+  `macharbor server` does the same in a terminal.
 - **Signed opt-in updates:** Ed25519-verified updates from the panel or
   `macharbor update`, with one-command rollback and no surprise auto-restarts.
 

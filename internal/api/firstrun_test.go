@@ -10,6 +10,21 @@ import (
 	"github.com/hundajejlols/macharbor/internal/engine"
 )
 
+type planFake struct {
+	log *[]string
+	err error
+}
+
+func (p *planFake) Prepare(bool) (string, error) {
+	if p.err != nil {
+		return "", p.err
+	}
+	*p.log = append(*p.log, "restart")
+	return "secret", nil
+}
+func (p *planFake) Send()   { *p.log = append(*p.log, "send") }
+func (p *planFake) Cancel() { *p.log = append(*p.log, "cancel") }
+
 // firstRunServer logs what the end of the setup does, in order.
 func firstRunServer(t *testing.T, mod func(*FirstRun)) (*tsrv, *[]string) {
 	t.Helper()
@@ -23,6 +38,7 @@ func firstRunServer(t *testing.T, mod func(*FirstRun)) (*tsrv, *[]string) {
 			return nil
 		},
 		HandOver: func() bool { log = append(log, "hand over"); return true },
+		Restart:  &planFake{log: &log},
 	}
 	if mod != nil {
 		mod(f)
@@ -71,10 +87,12 @@ func TestFirstRunFinish(t *testing.T) {
 		want       []string
 		handOver   string
 	}{
-		{"start at login", `{"allowTailscale":true,"autostart":true}`, false, []string{"agent", "save tailscale", "hand over"}, "now"},
-		{"terminal only", `{"allowTailscale":false,"autostart":false}`, false, []string{"save lan"}, "none"},
+		{"start at login", `{"allowTailscale":true,"autostart":true}`, false, []string{"agent", "cancel", "save tailscale", "hand over"}, "now"},
+		{"terminal only", `{"allowTailscale":false,"autostart":false}`, false, []string{"cancel", "save lan"}, "none"},
 		// Under launchd the agent already exists; it must not be replaced.
-		{"managed", `{"allowTailscale":false,"autostart":true}`, true, []string{"save lan"}, "none"},
+		{"managed", `{"allowTailscale":false,"autostart":true}`, true, []string{"cancel", "save lan"}, "none"},
+		{"restart test", `{"allowTailscale":true,"autostart":true,"restart":true}`, false, []string{"agent", "restart", "save tailscale", "hand over"}, "now"},
+		{"restart test, managed", `{"allowTailscale":true,"restart":true}`, true, []string{"restart", "save tailscale", "send"}, "none"},
 	} {
 		s, log := firstRunServer(t, func(f *FirstRun) { f.Managed = c.managed })
 		if rec := s.do("POST", "/api/first-run", c.body); rec.Code != 200 || jsonField(t, rec.Body.Bytes(), "handOver") != c.handOver {
@@ -121,5 +139,31 @@ func TestFirstRunOnlyWhenPendingAndLoggedIn(t *testing.T) {
 	p, log := firstRunServer(t, nil)
 	if rec := unauthenticated(p, "/api/first-run"); rec.Code != 401 || len(*log) != 0 {
 		t.Fatal(rec.Code, *log)
+	}
+}
+
+func TestRestartTestOnlyWhenItCanWork(t *testing.T) {
+	s, log := firstRunServer(t, nil)
+	if rec := s.do("POST", "/api/first-run", `{"restart":true}`); rec.Code != 400 || len(*log) != 0 || !pending(t, s) {
+		t.Fatal(rec.Code, *log)
+	}
+	s, _ = firstRunServer(t, func(f *FirstRun) {
+		f.Restart = &planFake{err: engine.Conflict("Programs are still being installed.")}
+	})
+	if rec := s.do("POST", "/api/first-run", `{"autostart":true,"restart":true}`); rec.Code != 409 || !pending(t, s) {
+		t.Fatal(rec.Code)
+	}
+}
+
+func TestNoRestartWhenTheSetupWasNotSaved(t *testing.T) {
+	s, log := firstRunServer(t, func(f *FirstRun) {
+		f.Managed = true
+		f.Save = func(bool) error { return errors.New("disk full") }
+	})
+	if rec := s.do("POST", "/api/first-run", `{"restart":true}`); rec.Code != 500 || !pending(t, s) {
+		t.Fatal(rec.Code)
+	}
+	if !slices.Equal(*log, []string{"restart", "cancel"}) {
+		t.Fatal(*log)
 	}
 }

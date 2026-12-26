@@ -7,6 +7,8 @@
   import Programs from '../components/Programs.svelte';
   import Waves from '../components/Waves.svelte';
   import { api } from '../lib/api.js';
+  import { restartURL } from '../lib/restart.js';
+  import { navigate } from '../lib/router.svelte.js';
   import { homebrewReady, stillInstalling } from '../lib/programs.js';
   import { accountError, codeFromHash, panelURLs, passwordStrength, waitForPanel } from '../lib/setup.js';
 
@@ -33,6 +35,8 @@
   let repeat = $state('');
   let tailscale = $state(false);
   let autostart = $state(true);
+  let testing = $state(false); // the last step offers the restart test
+  let mac = $state(null); // answer of GET /api/server, for the test
   let panel = $state('waiting'); // waiting | ready | silent | away
   let heading = $state(null);
 
@@ -150,23 +154,51 @@
     } else if (step === 0) {
       error = accountError({ username, password, repeat });
       if (!error) createAccount();
-    } else if (step === 1) go(2);
+    } else if (testing) finish(true);
+    else if (step === 1) go(2);
     else if (step === 2) leavePrograms();
     else if (step < 4) go(step + 1);
+    else if (canTest) offerTest();
     else finish();
   }
 
-  async function finish() {
+  // Without the start at login MacHarbor would not come back, and a device that
+  // is about to lose its access could not see the result.
+  const canTest = $derived((autostart || info?.managed) && !(info?.viaTailscale && !tailscale));
+
+  async function offerTest() {
     busy = true;
-    error = '';
     try {
-      ({ handOver } = await api.finishFirstRun({ allowTailscale: tailscale, autostart }));
+      mac = await api.server();
     } catch (e) {
       stepError(e);
       return;
     } finally {
       busy = false;
     }
+    testing = true;
+    go(4);
+  }
+
+  async function finish(restart = false) {
+    busy = true;
+    error = '';
+    let token;
+    try {
+      ({ handOver, restart: token } = await api.finishFirstRun({ allowTailscale: tailscale, autostart, restart }));
+    } catch (e) {
+      // Not now, because of a program that is being installed: the setup goes on.
+      if (restart && e.status === 409 && (await api.firstRun().catch(() => null))) error = e.message;
+      else stepError(e);
+      return;
+    } finally {
+      busy = false;
+    }
+    if (restart) {
+      navigate(restartURL(token), { replace: true });
+      return;
+    }
+    testing = false;
     programs = [];
     await go(5);
     watchInstalls();
@@ -250,6 +282,14 @@
         {:else if tailscale && !hasTailscale}
           <p class="hint">Tailscale is not running on this Mac. The panel accepts it as soon as it is.</p>
         {/if}
+      {:else if testing}
+        <h2 tabindex="-1" bind:this={heading}>One last test: restart the Mac</h2>
+        <p class="sub">We restart it and check what comes back by itself. About two minutes. Save your work in open programs first.</p>
+        {#if mac?.fileVault}
+          <p class="banner">FileVault is on: after the restart, you must unlock the disk before anything comes back.</p>
+        {:else if !mac?.items.some((it) => it.id === 'auto' && ['set', 'done'].includes(it.state))}
+          <p class="banner">Automatic login is off: after the restart, somebody has to log in on the Mac before anything comes back.</p>
+        {/if}
       {:else if step === 4}
         <h2 tabindex="-1" bind:this={heading}>Keep it running</h2>
         {#if info.managed}
@@ -294,7 +334,8 @@
 
       {#if step !== 1}
         <div class="footer">
-          {#if step > 1 && step < 5}<button class="btn" type="button" disabled={busy} onclick={() => go(step - 1)}>Back</button>{/if}
+          {#if step > 1 && step < 5}<button class="btn" type="button" disabled={busy} onclick={() => (testing ? ((testing = false), go(4)) : go(step - 1))}>Back</button>{/if}
+          {#if testing && step === 4}<button class="btn" type="button" disabled={busy} onclick={() => finish()}>Skip the test</button>{/if}
           {#if step === 5 && panel === 'away'}
             <!-- nothing to open from here -->
           {:else if step === 5}
@@ -304,7 +345,7 @@
           {:else}
             <button class="btn" class:btn-primary={step !== 2 || brew} type="submit" disabled={busy || (!account && !codeOk && step === 0 && !code.trim())}>
               {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-              {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if step === 4}Finish{:else if step === 2 && !brew}Skip for now{:else}Next{/if}
+              {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if testing}Restart now{:else if step === 4 && !canTest}Finish{:else if step === 2 && !brew}Skip for now{:else}Next{/if}
             </button>
           {/if}
         </div>

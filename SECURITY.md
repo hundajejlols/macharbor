@@ -39,7 +39,12 @@ asked for the Mac password in its own window. SSH and Screen Sharing let other d
 your network try to log in with your Mac account, and automatic login lets in whoever has
 the Mac in their hands; the page says so before the change. MacHarbor never turns off
 FileVault. The values from before the first change are kept in `server-before.json` in the
-data folder.
+data folder; undo accepts from it only values that macOS itself uses.
+
+The restart test needs a login to start. Its result is shown without one, because the restart
+ends all sessions: the page has a random one-time token, valid for an hour after the Mac is
+back, and the result says only which of the listed services run. With FileVault on it also
+shows the `ssh user@host` command that unlocks the disk, so it names your Mac account.
 
 ## Signed releases
 

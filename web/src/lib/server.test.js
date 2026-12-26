@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ABOUT, again, askable, blocked, express, expressText, how, moving, progress, status, steps, summaryText, warning } from './server.js';
+import { ABOUT, again, askable, blocked, express, expressText, how, lost, moving, progress, status, steps, summaryText, undoable, warning, wasBefore } from './server.js';
 
 const view = (states = {}, more = {}) => ({
   items: Object.keys(ABOUT).map((id) => ({ id, state: states[id] || 'off' })),
@@ -47,4 +47,42 @@ it('describes the rows', () => {
   expect(status(item(v, 'saver'), v).text).toBe('Left as it is');
   expect(again('ssh', v)).toEqual(['updates', 'ssh']); // one password window
   expect(again('apps', v)).toEqual(['apps']);
+});
+
+describe('Undo', () => {
+  const v = {
+    items: [
+      { id: 'sleep', state: 'set', before: '10' },
+      { id: 'power', state: 'set' },
+      { id: 'saver', state: 'done', before: '' },
+      { id: 'updates', state: 'failed', undo: true, before: 'x' },
+      { id: 'ssh', state: 'failed' },
+      { id: 'share', state: 'needs', undo: true, before: 'off' },
+      { id: 'apps', state: 'off', reset: true, before: 'off' },
+    ],
+  };
+  it('offers only what MacHarbor has changed', () => {
+    expect(undoable(v).map((it) => it.id)).toEqual(['sleep', 'saver', 'updates']);
+    expect(lost(v).map((it) => it.id)).toEqual(['apps']);
+    expect(v.items.filter((it) => it.before !== undefined).map(wasBefore)).toEqual(['slept after 10 min', 'as macOS decides', 'your earlier choice', 'off', 'off']);
+    expect(wasBefore({ id: 'saver', before: '1200' })).toBe('started after 20 min');
+  });
+  it('knows that a setting is on until its undo has worked', () => {
+    expect(askable(v).map((it) => it.id)).toEqual(['ssh', 'apps']);
+    expect(how(v.items[3], v).text).toBe('already set');
+    expect(how(v.items[5], v).text).toBe('already set');
+    expect(how(v.items[4], v).text).toBe('Mac password');
+  });
+  it('does not offer automatic login again on an encrypted disk', () => {
+    const auto = { items: [{ id: 'auto', state: 'off', reset: true, before: 'off' }], fileVault: false };
+    expect(lost(auto)).toHaveLength(1);
+    expect(lost({ ...auto, fileVault: true })).toHaveLength(0);
+  });
+  it('does not mix both directions', () => {
+    expect(again('ssh', v)).toEqual(['ssh']);
+    expect(again('updates', v)).toEqual(['updates']);
+    expect(steps(v.items[5], v)[1]).toBe('Switch off Screen Sharing.');
+    expect(status({ id: 'ssh', state: 'applying', undo: true }, v).text).toBe('Putting back');
+    expect(askable({ items: [{ id: 'ssh', state: 'undone' }] })).toHaveLength(1);
+  });
 });

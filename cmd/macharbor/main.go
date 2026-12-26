@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -63,7 +64,7 @@ func usageFor(w io.Writer, prog string) {
 	fmt.Fprintln(w, "  version   print version")
 	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle, --no-update-check)")
 	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
-	fmt.Fprintln(w, "  server    show or change what makes this Mac a server ([apply [item...]], --data-dir)")
+	fmt.Fprintln(w, "  server    show or change what makes this Mac a server ([apply|undo [item...]], --data-dir)")
 	fmt.Fprintln(w, "  update    install the latest release (--check, --yes, --rollback)")
 	fmt.Fprintln(w, "  ls        list containers, machines, and VMs with IDs [--data-dir <dir>]")
 	fmt.Fprintln(w, "  enter     open a shell in a container, machine, or VM [--data-dir <dir>] <id|name>")
@@ -294,6 +295,34 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		fmt.Fprintln(errw, "Error:", err)
 		return 1
 	}
+	restarts := newRestartTest(cfg.DataDir, managed, restartDeps{
+		orbStack: func(ctx context.Context) bool { return prov.Status(ctx).Available },
+		openApps: openAppsSetting(settingsPath).Get,
+		busy: func() string {
+			job := vmJobs.Current()
+			switch {
+			case apps.Installing():
+				return "Programs are still being installed. Wait until they are ready."
+			case serverSetup.NeedsPassword():
+				return "macOS still waits for your password, in a window on the Mac’s screen."
+			case backups.Running():
+				return "A backup or a restore is running. Wait until it ends."
+			case job != nil && job.EndedAt.IsZero():
+				return "A virtual machine is being created. Wait until it is ready."
+			case updateSource != nil && slices.Contains([]string{"downloading", "verifying", "installing", "restarting"}, updateSource.Status().State):
+				return "MacHarbor is being updated. Wait until it is ready."
+			}
+			return ""
+		},
+		url: func() string {
+			if list := panelURLs(ln.Addr().String(), mdns, interfaceIPs()); len(list) > 0 {
+				return list[0].URL
+			}
+			return ""
+		},
+		mdns: mdns,
+	})
+	defer restarts.Close()
 	handedOver := make(chan struct{}) // closed when the setup asked for the start at login
 	var firstRun *api.FirstRun
 	if settings.SetupPending {
@@ -324,6 +353,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 					return false
 				}
 			},
+			Restart: restarts,
 		}
 	}
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
@@ -349,6 +379,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		FirstRun:      firstRun,
 		Programs:      apps,
 		Server:        serverSetup,
+		Restart:       restarts,
 	}), netx.LocalPrefixes(), tailscale.Load)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
@@ -365,6 +396,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		MaxHeaderBytes:    64 << 10,
 	}
 
+	restarts.Start()
 	if onListen != nil {
 		onListen(ln.Addr().String())
 	}
@@ -406,7 +438,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		if session, err := loginSession(ctx, execx.OSRunner{}); err != nil {
 			slog.Warn("open the apps at login", "err", err)
 		} else {
-			go openAppsAtLogin(ctx, execx.OSRunner{}, session, appsMarker(cfg.DataDir), []string{"/Applications/OrbStack.app", "/Applications/Tailscale.app"})
+			go openAppsAtLogin(ctx, execx.OSRunner{}, session, appsMarker(cfg.DataDir), []string{orbStackApp, tailscaleApp})
 		}
 	}
 

@@ -75,6 +75,9 @@ func TestFactsOfOtherMacs(t *testing.T) {
 			t.Error(id)
 		}
 	}
+	if v, ok := (answers{saver: "The domain/default pair of (com.apple.screensaver, idleTime) does not exist"}).facts(false).Before["saver"]; !ok || v != "" {
+		t.Error("the default of macOS is a value to go back to")
+	}
 	for id, set := range (answers{saver: "The domain/default pair of (com.apple.screensaver, idleTime) does not exist"}).facts(false).Set {
 		if set {
 			t.Error(id)
@@ -93,6 +96,11 @@ func TestRootScript(t *testing.T) {
 	script := strings.NewReplacer("/usr/bin/pmset", fake+" pmset", "/usr/bin/defaults", fake+" defaults", "/bin/launchctl", fake+" launchctl").Replace(rootScript)
 	run := func(ids ...string) string {
 		_ = os.Remove(log)
+		for i, id := range ids {
+			if s, ok := find(id); ok {
+				ids[i] = id + "=" + s.value
+			}
+		}
 		if out, err := exec.Command("/bin/sh", append([]string{"-c", script, "sh"}, ids...)...).CombinedOutput(); err != nil || len(out) > 0 {
 			t.Fatal(err, string(out))
 		}
@@ -105,8 +113,24 @@ func TestRootScript(t *testing.T) {
 	if got := run("power", "plug"); got != "pmset -a autorestart 1\npmset -a autorestartatconnect 1\n" {
 		t.Fatal(got)
 	}
-	got := run("updates")
+	args, err := rootArgs([]Change{On("updates")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := run(args...)
 	if strings.Count(got, "-bool true") != 4 || !strings.Contains(got, "AutomaticallyInstallMacOSUpdates -bool false") {
+		t.Fatal(got)
+	}
+	args, err = rootArgs([]Change{{"sleep", "10"}, {"ssh", "off"}, {"updates", old("updates")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := run(args...); got != "pmset -c sleep 10\nlaunchctl disable system/com.openssh.sshd\nlaunchctl bootout system/com.openssh.sshd\n"+
+		"defaults delete /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates\n"+
+		"defaults delete /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled\n"+
+		"defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool true\n"+
+		"defaults delete /Library/Preferences/com.apple.SoftwareUpdate CriticalUpdateInstall\n"+
+		"defaults delete /Library/Preferences/com.apple.SoftwareUpdate ConfigDataInstall\n" {
 		t.Fatal(got)
 	}
 	if got := run("share", "x; id", ""); got != "" {

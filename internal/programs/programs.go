@@ -338,19 +338,21 @@ func (m *Manager) Cancel(id string) {
 // WaitInstalls returns when nothing is being installed. It does not wait for
 // the first steps of a program that is installed already.
 func (m *Manager) WaitInstalls(ctx context.Context) {
-	busy := func() bool {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		for _, j := range m.jobs {
-			if !j.ended && j.Need != NeedSetup {
-				return true
-			}
-		}
-		return false
-	}
-	for ctx.Err() == nil && busy() {
+	for ctx.Err() == nil && m.Installing() {
 		sleep(ctx, m.opts.Poll)
 	}
+}
+
+// Installing tells whether something is being installed.
+func (m *Manager) Installing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range m.jobs {
+		if !j.ended && j.Need != NeedSetup {
+			return true
+		}
+	}
+	return false
 }
 
 // Close stops all installations and waits for them.

@@ -51,7 +51,7 @@ func TestOpenAppsOncePerLogin(t *testing.T) {
 
 func TestServerCommand(t *testing.T) {
 	dir := t.TempDir()
-	facts := macsetup.Facts{Set: map[string]bool{"power": true}, Unavailable: map[string]string{"plug": "Needs macOS 26.5."}, Before: map[string]string{"sleep": "10"}}
+	facts := macsetup.Facts{Set: map[string]bool{"power": true}, Unavailable: map[string]string{"plug": "Needs macOS 26.5."}, Before: map[string]string{"sleep": "10", "saver": "", "apps": "off", "share": "off"}}
 	var log []string
 	root := false
 	var out, errw bytes.Buffer
@@ -59,20 +59,29 @@ func TestServerCommand(t *testing.T) {
 		log = nil
 		out.Reset()
 		return serverCmd(context.Background(), "macharbor", args, &errw, func(cfg config.Config) serverDeps {
-			set := func(ids ...string) error {
-				log = append(log, ids...)
-				for _, id := range ids {
-					facts.Set[id] = true
+			change := func(list ...macsetup.Change) error {
+				for _, c := range list {
+					on := c == macsetup.On(c.ID)
+					facts.Set[c.ID] = on
+					if !on {
+						c.ID += "=" + c.Value
+					}
+					log = append(log, c.ID)
 				}
 				return nil
 			}
 			return serverDeps{
 				read:  func(context.Context) macsetup.Facts { return facts },
-				saver: func(context.Context) error { return set("saver") },
-				apps:  func(bool) error { return set("apps") },
-				sudo:  func(_ context.Context, ids []string) error { log = append(log, "sudo"); return set(ids...) },
-				out:   &out,
-				root:  root,
+				saver: func(_ context.Context, v string) error { return change(macsetup.Change{ID: "saver", Value: v}) },
+				apps: func(on bool) error {
+					return change(macsetup.Change{ID: "apps", Value: map[bool]string{true: "on", false: "off"}[on]})
+				},
+				sudo: func(_ context.Context, list []macsetup.Change) error {
+					log = append(log, "sudo")
+					return change(list...)
+				},
+				out:  &out,
+				root: root,
 			}
 		})
 	}
@@ -90,7 +99,7 @@ func TestServerCommand(t *testing.T) {
 	if run("apply", "--data-dir", dir, "sleep", "power") != 0 || !slices.Equal(log, []string{"sudo", "sleep"}) {
 		t.Fatal(log)
 	}
-	if raw, _ := os.ReadFile(beforePath(dir)); !strings.Contains(string(raw), `"sleep": "10"`) {
+	if raw, _ := os.ReadFile(beforePath(dir)); !strings.Contains(string(raw), `"value": "10"`) {
 		t.Fatal(string(raw))
 	}
 	if run("apply", "--data-dir", dir) != 0 || !slices.Equal(log, []string{"saver", "apps", "sudo", "updates", "ssh"}) {
@@ -98,5 +107,16 @@ func TestServerCommand(t *testing.T) {
 	}
 	if run("apply", "--data-dir", dir) != 0 || log != nil {
 		t.Fatal(log)
+	}
+
+	facts.Set["share"] = false
+	if run("undo", "--data-dir", dir, "power") != 1 || log != nil {
+		t.Fatal(log)
+	}
+	if run("undo", "--data-dir", dir) != 0 || !slices.Equal(log, []string{"saver=", "apps=off", "sudo", "sleep=10"}) || !strings.Contains(out.String(), "put back") {
+		t.Fatal(log, out.String())
+	}
+	if run("undo", "--data-dir", dir) != 0 || log != nil || !strings.Contains(out.String(), "nothing to put back") {
+		t.Fatal(log, out.String())
 	}
 }

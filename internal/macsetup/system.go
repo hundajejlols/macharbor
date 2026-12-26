@@ -11,28 +11,71 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/macadmin"
 )
 
-// rootScript sets the items that are its arguments. The caller looks at the
-// Mac afterwards, so a command that fails does not stop the others.
+// rootScript sets the items that are its arguments, each as name=value. The
+// caller looks at the Mac afterwards, so a command that fails does not stop the
+// others.
 const rootScript = `updates=/Library/Preferences/com.apple.SoftwareUpdate
 for item in "$@"; do
+value=${item#*=}
 case $item in
-sleep) /usr/bin/pmset -c sleep 0 ;;
-power) /usr/bin/pmset -a autorestart 1 ;;
-plug) /usr/bin/pmset -a autorestartatconnect 1 ;;
-updates)
-for key in AutomaticCheckEnabled AutomaticDownload CriticalUpdateInstall ConfigDataInstall; do
-/usr/bin/defaults write $updates $key -bool true
-done
-/usr/bin/defaults write $updates AutomaticallyInstallMacOSUpdates -bool false ;;
-ssh)
+sleep=*) /usr/bin/pmset -c sleep "$value" ;;
+power=*) /usr/bin/pmset -a autorestart "$value" ;;
+plug=*) /usr/bin/pmset -a autorestartatconnect "$value" ;;
+ssh=on)
 /bin/launchctl enable system/com.openssh.sshd
 /bin/launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist ;;
+ssh=off)
+/bin/launchctl disable system/com.openssh.sshd
+/bin/launchctl bootout system/com.openssh.sshd ;;
+*=0) /usr/bin/defaults write $updates "${item%%=*}" -bool false ;;
+*=1) /usr/bin/defaults write $updates "${item%%=*}" -bool true ;;
+*=) /usr/bin/defaults delete $updates "${item%%=*}" ;;
 esac
 done >/dev/null 2>&1
 exit 0`
+
+var validValue = map[string]*regexp.Regexp{
+	"sleep": regexp.MustCompile(`^\d{1,5}$`),
+	"power": regexp.MustCompile(`^[01]$`),
+	"plug":  regexp.MustCompile(`^[01]$`),
+	"saver": regexp.MustCompile(`^\d{0,9}$`),
+	"updates": regexp.MustCompile(`^AutomaticallyInstallMacOSUpdates=[01]? AutomaticCheckEnabled=[01]? ` +
+		`AutomaticDownload=[01]? CriticalUpdateInstall=[01]? ConfigDataInstall=[01]?$`),
+}
+
+var onOff = regexp.MustCompile(`^(on|off)$`)
+
+// Check refuses a value that no Mac has: it comes from a file and goes to root.
+func (c Change) Check() error {
+	valid := validValue[c.ID]
+	if valid == nil {
+		valid = onOff
+	}
+	if Name(c.ID) == "" || !valid.MatchString(c.Value) {
+		return engine.Conflict("The value from before of “" + Name(c.ID) + "” cannot be read, so MacHarbor cannot put it back.")
+	}
+	return nil
+}
+
+// rootArgs are the arguments of rootScript.
+func rootArgs(list []Change) ([]string, error) {
+	var args []string
+	for _, c := range list {
+		if err := c.Check(); err != nil {
+			return nil, err
+		}
+		if c.ID == "updates" {
+			args = append(args, strings.Fields(c.Value)...)
+		} else {
+			args = append(args, c.ID+"="+c.Value)
+		}
+	}
+	return args, nil
+}
 
 // Apps is the choice to open OrbStack and Tailscale at login. MacHarbor does
 // that itself when launchd starts it.
@@ -45,17 +88,21 @@ type Apps struct {
 func Mac(apps Apps) System {
 	return System{
 		Read: func(ctx context.Context) Facts { return Read(ctx, apps.Get()) },
-		Change: func(ctx context.Context, id string) error {
-			switch id {
+		Change: func(ctx context.Context, c Change) error {
+			switch c.ID {
 			case "saver":
-				return ScreenSaverOff(ctx)
+				return ScreenSaver(ctx, c.Value)
 			case "apps":
-				return apps.Set(true)
+				return apps.Set(c.Value == "on")
 			}
 			return errors.New("unknown item")
 		},
-		Admin: func(ctx context.Context, ids []string) error {
-			err := macadmin.Run(ctx, "MacHarbor wants to set up this Mac as a server.", rootScript, ids...)
+		Admin: func(ctx context.Context, list []Change) error {
+			args, err := rootArgs(list)
+			if err != nil {
+				return err
+			}
+			err = macadmin.Run(ctx, "MacHarbor wants to change how this Mac works as a server.", rootScript, args...)
 			if errors.Is(err, macadmin.ErrNoWindow) {
 				return errors.New(err.Error() + ". Use the command for a terminal")
 			}
@@ -73,21 +120,30 @@ var settingsPlace = map[string]string{
 	"filevault": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?FileVault",
 }
 
-// ScreenSaverOff turns the screen saver of the user off.
-func ScreenSaverOff(ctx context.Context) error {
-	return macadmin.Exec(ctx, nil, "/usr/bin/defaults", "-currentHost", "write", "com.apple.screensaver", "idleTime", "-int", "0")
+// ScreenSaver sets after how many seconds the screen saver starts: "0" is
+// never, "" is what macOS does when nobody has chosen.
+func ScreenSaver(ctx context.Context, seconds string) error {
+	args := []string{"-currentHost", "write", "com.apple.screensaver", "idleTime", "-int", seconds}
+	if seconds == "" {
+		args = []string{"-currentHost", "delete", "com.apple.screensaver", "idleTime"}
+	}
+	return macadmin.Exec(ctx, nil, "/usr/bin/defaults", args...)
 }
 
-// Sudo is the command that sets password items from a terminal.
-func Sudo(ctx context.Context, ids []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", append([]string{"/bin/sh", "-c", rootScript, "sh"}, ids...)...)
+// Sudo sets password items from a terminal.
+func Sudo(ctx context.Context, list []Change) error {
+	args, err := rootArgs(list)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", append([]string{"/bin/sh", "-c", rootScript, "sh"}, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd
+	return cmd.Run()
 }
 
-// PasswordItems are the ids that need root.
-func PasswordItems(ids []string) []string {
-	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { s, ok := find(id); return !ok || s.way != password })
+// NeedsPassword are the changes that need root.
+func NeedsPassword(list []Change) []Change {
+	return slices.DeleteFunc(slices.Clone(list), func(c Change) bool { s, ok := find(c.ID); return !ok || s.way != password })
 }
 
 // answers are what the commands print that tell the state of the Mac.
@@ -152,6 +208,8 @@ func (a answers) facts(apps bool) Facts {
 
 	if saver := strings.TrimSpace(a.saver); number.MatchString(saver) {
 		f.Before["saver"], f.Set["saver"] = saver, saver == "0"
+	} else if strings.Contains(saver, "does not exist") {
+		f.Before["saver"] = "" // nobody has chosen
 	}
 
 	var updates []string
@@ -175,6 +233,11 @@ func (a answers) facts(apps bool) Facts {
 	f.Set["apps"] = apps
 	for _, id := range []string{"ssh", "share", "auto", "apps"} {
 		f.Before[id] = map[bool]string{true: "on", false: "off"}[f.Set[id]]
+	}
+	for _, id := range []string{"sleep", "power", "plug"} {
+		if f.Before[id] == "" {
+			delete(f.Before, id)
+		}
 	}
 	// An answer that did not come is not a value to go back to.
 	for _, from := range []struct {

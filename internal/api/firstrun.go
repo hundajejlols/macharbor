@@ -32,9 +32,18 @@ type FirstRun struct {
 	// happens later, because programs are being installed or
 	// the Mac password is asked for.
 	HandOver func() (now bool)
+	Restart  RestartPlan
 
 	mu   sync.Mutex
 	done bool
+}
+
+// RestartPlan is the restart test at the end of the setup. What was prepared
+// and not sent is sent by the server that takes over.
+type RestartPlan interface {
+	Prepare(local bool) (token string, err error)
+	Send()
+	Cancel() // drops what was prepared and not sent
 }
 
 func (f *FirstRun) pending() bool {
@@ -73,6 +82,7 @@ func (s *server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 type firstRunRequest struct {
 	AllowTailscale bool `json:"allowTailscale"`
 	Autostart      bool `json:"autostart"`
+	Restart        bool `json:"restart"` // test it all with a restart of the Mac
 }
 
 // handleFinishFirstRun stores the choices. Saving comes last: it is what ends
@@ -104,11 +114,31 @@ func (s *server) handleFinishFirstRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	token := ""
+	if req.Restart {
+		if !autostart && !f.Managed {
+			writeErrMsg(w, http.StatusBadRequest, "MacHarbor must start at login for this test")
+			return
+		}
+		var err error
+		if token, err = f.Restart.Prepare(isLocal(r)); err != nil {
+			writeError(w, err)
+			return
+		}
+	} else {
+		f.Restart.Cancel()
+	}
 	if err := f.Save(req.AllowTailscale); err != nil {
+		if req.Restart {
+			f.Restart.Cancel()
+		}
 		fail("save the settings", err)
 		return
 	}
 	f.done = true
+	if req.Restart && f.Managed {
+		f.Restart.Send()
+	}
 	handOver := "none"
 	if autostart {
 		handOver = "later"
@@ -116,5 +146,5 @@ func (s *server) handleFinishFirstRun(w http.ResponseWriter, r *http.Request) {
 			handOver = "now"
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"handOver": handOver})
+	writeJSON(w, http.StatusOK, map[string]string{"handOver": handOver, "restart": token})
 }

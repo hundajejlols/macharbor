@@ -13,6 +13,10 @@ things.
   Tailscale at login. Your Mac password is asked once, on the Mac. Two switches stay yours,
   because Apple does not let apps touch them; MacHarbor opens the right window. It never
   turns off the disk encryption. In a terminal: `macharbor server`.
+- **Restart test:** at the end of the setup, or later from the Server tab, MacHarbor restarts
+  the Mac and lists what came back by itself.
+- **Undo for the server settings:** the Server tab puts each setting back to how it was, and
+  tells you when something, such as an update of macOS, has turned one off.
 - **Programs:** the setup and a new tab on the page of your Mac list Homebrew, OrbStack,
   Tailscale, Tart and QEMU, show what is installed, and install the rest with a button,
   real progress and a way to cancel. MacHarbor checks the signature of what it installs

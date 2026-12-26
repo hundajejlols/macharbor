@@ -96,6 +96,10 @@ export const api = {
   finishFirstRun: (choices) => request('POST', '/api/first-run', choices),
   server: () => request('GET', '/api/server'),
   applyServer: (items) => request('POST', '/api/server/apply', { items }),
+  undoServer: (items) => request('POST', '/api/server/undo', { items }),
+  restartServer: () => request('POST', '/api/server/restart'),
+  // Works without a login; the token is the secret.
+  restartTest: (token, signal) => request('GET', `/api/restart/${encodeURIComponent(token)}`, undefined, { signal }),
   skipServer: (id) => request('POST', `/api/server/${encodeURIComponent(id)}/skip`),
   programs: () => request('GET', '/api/programs'),
   installProgram: (id) => request('POST', `/api/programs/${encodeURIComponent(id)}/install`),

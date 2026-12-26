@@ -3,7 +3,10 @@
   import { onMount, tick } from 'svelte';
   import { api } from '../lib/api.js';
   import { notify } from '../lib/notices.svelte.js';
-  import { ABOUT, GROUPS, again, askable, blocked, express, expressText, hint, how, isSet, moving, progress, status, steps, summaryText, warning } from '../lib/server.js';
+  import { navigate } from '../lib/router.svelte.js';
+  import { restartURL } from '../lib/restart.js';
+  import { ABOUT, GROUPS, again, askable, blocked, express, expressText, hint, how, lost, moving, progress, status, steps, stillOn, summaryText, undoable, warning, wasBefore } from '../lib/server.js';
+  import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import Waves from './Waves.svelte';
 
@@ -25,6 +28,7 @@
   let busy = $state(false);
   let error = $state('');
   let heading = $state(null);
+  let restarting = $state(false); // the question before the restart test
   let timer = 0;
   let gone = false;
 
@@ -71,13 +75,29 @@
     heading?.focus();
   }
 
-  async function run(ids) {
+  async function run(ids, change = api.applyServer, stay = false) {
     busy = true;
     try {
-      await api.applyServer(ids);
+      await change(ids);
       await load();
-      if (page !== 'apply') show('apply');
+      if (page !== 'apply' && !stay) show('apply');
     } catch (e) {
+      if (!onfail(e)) notify(e.message, 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  // repeat goes on with an item in its own direction.
+  const repeat = (it, ids) => run(ids, it.undo ? api.undoServer : api.applyServer);
+
+  async function restart() {
+    busy = true;
+    try {
+      const { token } = await api.restartServer();
+      navigate(restartURL(token));
+    } catch (e) {
+      restarting = false;
       if (!onfail(e)) notify(e.message, 'error');
     } finally {
       busy = false;
@@ -165,6 +185,22 @@
       {#if view.macBook}
         <p class="note"><strong>This is a MacBook.</strong> Closing the lid normally puts it to sleep, so leave it open. Staying plugged in all the time also wears the battery.</p>
       {/if}
+      {#if moving(view)}
+        <div class="onmac" role="status">
+          <p>{progress(view)}</p>
+          <div class="act"><button class="btn" type="button" onclick={() => show('apply')}>Show progress</button></div>
+        </div>
+      {/if}
+      {#if lost(view).length}
+        {@const ids = lost(view).map((it) => it.id)}
+        <div class="onmac" role="status">
+          <p><strong>Turned off since MacHarbor set it:</strong> {ids.map((id) => ABOUT[id].name).join(', ')}. An update of macOS can do that.</p>
+          <div class="act">
+            <button class="btn btn-primary" type="button" disabled={busy} onclick={() => run(ids)}>Turn on again</button>
+            <button class="btn" type="button" disabled={busy} onclick={() => run(ids, api.undoServer, true)}>Leave it off</button>
+          </div>
+        </div>
+      {/if}
       <div class="modes">
         <section class="mode rec" aria-labelledby="sv-express">
           <h3 id="sv-express">Express <span class="badge">Recommended</span></h3>
@@ -205,6 +241,36 @@
       {#if warning(all)}<p class="note">{warning(all)}</p>{/if}
       {#if onleave}
         <div class="footer"><button class="btn" type="button" onclick={onleave}>{all.length ? 'Skip, keep this Mac as it is' : 'Next'}</button></div>
+      {:else}
+        {#if undoable(view).length}
+          <section class="what" aria-labelledby="sv-undo">
+            <div>
+              <h3 id="sv-undo">Changed by MacHarbor</h3>
+              <p class="sub">You can put each setting back to how it was before.</p>
+            </div>
+            <ul class="lines">
+              {#each undoable(view) as it (it.id)}
+                <li>
+                  <span class="n">{ABOUT[it.id].name}</span>
+                  <span class="how">before: {wasBefore(it)}</span>
+                  <button class="btn" type="button" disabled={busy} aria-label="Undo: {ABOUT[it.id].name}" onclick={() => run([it.id], api.undoServer)}>Undo</button>
+                </li>
+              {/each}
+            </ul>
+            {#if undoable(view).length > 1}
+              <div><button class="btn" type="button" disabled={busy} onclick={() => run(undoable(view).map((it) => it.id), api.undoServer)}>Undo all of them</button></div>
+            {/if}
+          </section>
+        {/if}
+        {#if view.restart}
+          <section class="what" aria-labelledby="sv-test">
+            <div>
+              <h3 id="sv-test">Restart test</h3>
+              <p class="sub">Restarts this Mac and shows what came back by itself. Good after an update of macOS.</p>
+            </div>
+            <div><button class="btn" type="button" disabled={busy} onclick={() => (restarting = true)}>Test a restart</button></div>
+          </section>
+        {/if}
       {/if}
     {:else if page === 'ask'}
       <div class="count"><span>{at + 1} of {questions.length}</span><div class="bar" aria-hidden="true"><i style:width="{((at + 1) / questions.length) * 100}%"></i></div></div>
@@ -273,7 +339,7 @@
     {:else}
       {@const passwordFailed = view.items.some((it) => it.state === 'failed' && ABOUT[it.id].way === 'password')}
       <div>
-        <h2 tabindex="-1" bind:this={heading}>Setting up this Mac</h2>
+        <h2 tabindex="-1" bind:this={heading}>{view.items.some((it) => it.undo) ? 'Changing this Mac' : 'Setting up this Mac'}</h2>
         <p class="sub" role="status">{progress(view)}</p>
       </div>
       {#if view.password}
@@ -308,9 +374,9 @@
             </div>
             <div class="act">
               {#if it.state === 'failed'}
-                <button class="btn" type="button" disabled={busy} aria-label="Try again: {ABOUT[it.id].name}" onclick={() => run(again(it.id, view))}>Try again</button>
+                <button class="btn" type="button" disabled={busy} aria-label="Try again: {ABOUT[it.id].name}" onclick={() => repeat(it, again(it.id, view))}>Try again</button>
               {:else if it.state === 'needs'}
-                <button class="btn" type="button" disabled={busy} aria-label="Open again: {ABOUT[it.id].name}" onclick={() => run([it.id])}>Open again</button>
+                <button class="btn" type="button" disabled={busy} aria-label="Open again: {ABOUT[it.id].name}" onclick={() => repeat(it, [it.id])}>Open again</button>
                 <button class="btn" type="button" aria-label="Skip for now: {ABOUT[it.id].name}" onclick={() => skip(it.id)}>Skip for now</button>
               {/if}
             </div>
@@ -354,6 +420,21 @@
     {/if}
   {/if}
 </div>
+
+{#if restarting}
+  <Dialog title="Restart this Mac?" locked={busy} onclose={() => (restarting = false)}>
+    <p>Everything that runs on this Mac stops: containers, virtual machines and open programs. It comes back in about two minutes, and you log in to the panel again. Save your work in open programs first.</p>
+    {#if view.fileVault}
+      <p>FileVault is on: after the restart, you must unlock the disk before anything comes back.</p>
+    {:else if !stillOn(item('auto'))}
+      <p>Automatic login is off: after the restart, somebody has to log in on the Mac before anything comes back.</p>
+    {/if}
+    {#snippet buttons()}
+      <button class="btn" type="button" disabled={busy} onclick={() => (restarting = false)}>Cancel</button>
+      <button class="btn btn-primary" type="button" disabled={busy} onclick={restart}>Restart now</button>
+    {/snippet}
+  </Dialog>
+{/if}
 
 <style>
   .server {
@@ -601,6 +682,7 @@
   }
   .set .status,
   .done .status,
+  .undone .status,
   .done .pic,
   .set .pic {
     color: var(--success);

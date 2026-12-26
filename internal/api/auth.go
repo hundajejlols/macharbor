@@ -48,7 +48,8 @@ func sessionCookie(value string, maxAge int) *http.Cookie {
 	}
 }
 
-// requireAuth enforces session + CSRF on every /api/* route except login.
+// requireAuth enforces session + CSRF on every /api/* route except login and
+// the result of the restart test.
 func (s *server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -57,7 +58,7 @@ func (s *server) requireAuth(next http.Handler) http.Handler {
 		}
 		// API answers carry private data; never let a browser or proxy keep them.
 		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path == "/api/login" {
+		if r.URL.Path == "/api/login" || r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, restartPath) {
 			next.ServeHTTP(w, r)
 			return
 		}

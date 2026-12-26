@@ -102,6 +102,8 @@ type Options struct {
 	Backups Backups
 	// Server serves /api/server; nil means that it is not available.
 	Server ServerSetup
+	// Restart is the restart test; nil means that it is not available.
+	Restart RestartTest
 	// Programs serves /api/programs; nil means that it is not available.
 	Programs Programs
 	// FirstRun is the unfinished setup; nil means that there is none.
@@ -212,6 +214,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	s.firstRunRoutes(mux)
 	s.programRoutes(mux)
 	s.serverSetupRoutes(mux)
+	s.restartRoutes(mux)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.HandleFunc("/", staticHandler(opts.Static))
 	return securityHeaders(s.requireAuth(mux))

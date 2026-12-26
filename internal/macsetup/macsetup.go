@@ -31,6 +31,7 @@ const (
 	StateDone     = "done"
 	StateFailed   = "failed"
 	StateSkipped  = "skipped"
+	StateUndone   = "undone" // back to the value from before
 )
 
 // How an item is changed.
@@ -45,18 +46,19 @@ const (
 type spec struct {
 	id, name string
 	way      way
+	value    string // what a server has, in the form of Facts.Before
 }
 
 var specs = []spec{
-	{"sleep", "Never sleep", password},
-	{"power", "Start again after a power failure", password},
-	{"plug", "Start when power is connected", password},
-	{"saver", "Screen saver off", automatic},
-	{"updates", "macOS updates wait for you", password},
-	{"ssh", "SSH", password},
-	{"share", "Screen Sharing", byHand},
-	{"auto", "Log in automatically after a restart", byHand},
-	{"apps", "OrbStack and Tailscale start at login", automatic},
+	{"sleep", "Never sleep", password, "0"},
+	{"power", "Start again after a power failure", password, "1"},
+	{"plug", "Start when power is connected", password, "1"},
+	{"saver", "Screen saver off", automatic, "0"},
+	{"updates", "macOS updates wait for you", password, "AutomaticallyInstallMacOSUpdates=0 AutomaticCheckEnabled=1 AutomaticDownload=1 CriticalUpdateInstall=1 ConfigDataInstall=1"},
+	{"ssh", "SSH", password, "on"},
+	{"share", "Screen Sharing", byHand, "on"},
+	{"auto", "Log in automatically after a restart", byHand, "on"},
+	{"apps", "OrbStack and Tailscale start at login", automatic, "on"},
 }
 
 func find(id string) (spec, bool) {
@@ -91,13 +93,26 @@ type Facts struct {
 	MacBook     bool
 }
 
+// Change gives an item a value.
+type Change struct{ ID, Value string }
+
+// On is the change that a server needs.
+func On(id string) Change { s, _ := find(id); return Change{id, s.value} }
+
+// Known tells whether the Mac said how an item is set. A command that fails
+// must not look like "off".
+func (f Facts) Known(id string) bool { _, ok := f.Before[id]; return ok }
+
+// Off tells whether an item is surely not set.
+func (f Facts) Off(id string) bool { return f.Known(id) && !f.Set[id] }
+
 // System is the Mac; tests replace it.
 type System struct {
 	Read func(ctx context.Context) Facts
 	// Change sets an automatic item.
-	Change func(ctx context.Context, id string) error
+	Change func(ctx context.Context, c Change) error
 	// Admin sets items as root and asks for the Mac password on its screen.
-	Admin func(ctx context.Context, ids []string) error
+	Admin func(ctx context.Context, list []Change) error
 	// Open shows the place in System Settings for an item, or for "filevault".
 	Open func(ctx context.Context, id string) error
 }
@@ -116,6 +131,11 @@ type Item struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 	Why   string `json:"why,omitempty"`
+	// Before is the value that Undo goes back to; nil when MacHarbor has not
+	// changed the item.
+	Before *string `json:"before,omitempty"`
+	Undo   bool    `json:"undo,omitempty"`  // the change that State is about goes back
+	Reset  bool    `json:"reset,omitempty"` // MacHarbor set it, and something turned it off since
 }
 
 // View is what the page shows.
@@ -131,12 +151,22 @@ type View struct {
 type job struct {
 	id         string
 	state, why string
+	value      string          // to set
+	undo       bool            // value is the one from before
 	ctx        context.Context // tells the task log who asked
 	task       *tasklog.Handle
 }
 
 func (j *job) moving() bool {
 	return j.state == StateWaiting || j.state == StateApplying || j.state == StateNeeds
+}
+
+// reached tells whether the Mac has what the change is for.
+func (j *job) reached(f Facts) bool {
+	if j.undo {
+		return f.Off(j.id)
+	}
+	return f.Set[j.id]
 }
 
 // Manager makes the changes, one after another.
@@ -184,13 +214,23 @@ func (m *Manager) View() View {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	v := View{Password: m.closeWindow != nil, FileVault: facts.FileVault, MacBook: facts.MacBook}
-	var todo []string
+	before, err := LoadBefore(m.opts.Before)
+	if err != nil {
+		slog.Warn("server setup", "err", err)
+	}
+	if err := confirm(m.opts.Before, before, facts); err != nil {
+		slog.Warn("server setup", "err", err)
+	}
+	var todo, back []string
 	for _, s := range specs {
 		it := Item{ID: s.id, State: StateOff}
 		j := m.jobs[s.id]
 		switch why := facts.Unavailable[s.id]; {
 		case why != "":
 			it.State, it.Why = StateUnavailable, why
+		case j != nil && j.undo:
+			it.State, it.Why = undoState(j, facts)
+			it.Undo = it.State != StateSet && it.State != StateOff
 		case facts.Set[s.id] && j != nil && j.state == StateNeeds:
 			it.State = StateDone
 		case j != nil && (j.moving() || !facts.Set[s.id] && j.state != StateDone):
@@ -200,23 +240,49 @@ func (m *Manager) View() View {
 		case facts.Set[s.id]:
 			it.State = StateSet
 		}
+		if old := before[s.id]; old.Set && it.State != StateUnavailable && it.State != StateUndone {
+			it.Before = &old.Value
+			it.Reset = it.State == StateOff && facts.Known(s.id)
+		}
 		if s.way == password && (it.State == StateFailed || j != nil && j.moving()) {
-			todo = append(todo, s.id)
+			if it.Undo {
+				back = append(back, s.id)
+			} else {
+				todo = append(todo, s.id)
+			}
 		}
 		v.Items = append(v.Items, it)
 	}
+	var commands []string
 	if len(todo) > 0 {
-		v.Command = Command(m.opts.Exe, todo)
+		commands = append(commands, Command(m.opts.Exe, "apply", todo))
 	}
+	if len(back) > 0 {
+		commands = append(commands, Command(m.opts.Exe, "undo", back))
+	}
+	v.Command = strings.Join(commands, " && ")
 	return v
 }
 
-// Command is what the user can type in a terminal to change ids.
-func Command(exe string, ids []string) string {
+// undoState is the state of an item whose last change went back.
+func undoState(j *job, facts Facts) (state, why string) {
+	switch {
+	case j.state == StateNeeds && facts.Off(j.id):
+		return StateUndone, ""
+	case j.moving(), j.state == StateFailed && !facts.Off(j.id), j.state == StateUndone && !facts.Set[j.id]:
+		return j.state, j.why
+	case facts.Set[j.id]:
+		return StateSet, ""
+	}
+	return StateOff, ""
+}
+
+// Command is what the user can type in a terminal to apply or undo ids.
+func Command(exe, verb string, ids []string) string {
 	if strings.ContainsFunc(exe, func(r rune) bool { return !strings.ContainsRune("/._-+", r) && !isPlain(r) }) {
 		exe = "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
 	}
-	return exe + " server apply " + strings.Join(ids, " ")
+	return exe + " server " + verb + " " + strings.Join(ids, " ")
 }
 
 func isPlain(r rune) bool {
@@ -241,7 +307,12 @@ func (m *Manager) Apply(ctx context.Context, ids []string) error {
 	}
 	var todo []string
 	for _, id := range ids {
+		if j := m.jobs[id]; j != nil && j.moving() && j.reached(facts) {
+			m.reachedLocked(j) // the loop has not looked yet
+		}
 		switch j := m.jobs[id]; {
+		case j != nil && j.undo && j.moving() && facts.Set[id]:
+			return engine.Conflict("“" + Name(id) + "” is being put back now.")
 		case facts.Set[id]:
 		case j != nil && j.state == StateNeeds:
 			m.setLocked(j, StateWaiting, "") // opens its window again
@@ -256,38 +327,159 @@ func (m *Manager) Apply(ctx context.Context, ids []string) error {
 		return err
 	}
 	for _, id := range todo {
-		m.jobs[id] = &job{id: id, ctx: context.WithoutCancel(ctx), state: StateWaiting}
+		m.jobs[id] = &job{id: id, value: On(id).Value, ctx: context.WithoutCancel(ctx), state: StateWaiting}
 	}
+	m.startLocked()
+	return nil
+}
+
+func (m *Manager) startLocked() {
 	if !m.running {
 		m.running = true
 		m.wg.Add(1)
 		go m.run()
 	}
+}
+
+// Undo starts to give items the values from before MacHarbor changed them. For
+// an item that is off already, only the old value is forgotten.
+func (m *Manager) Undo(ctx context.Context, ids []string) error {
+	facts := m.read(true)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return errors.New("MacHarbor is stopping")
+	}
+	before, err := LoadBefore(m.opts.Before)
+	if err != nil {
+		return err
+	}
+	var todo []Change
+	var off []string
+	for _, id := range ids {
+		if _, ok := find(id); !ok {
+			return fmt.Errorf("%w: unknown item", engine.ErrInvalid)
+		}
+		old, ok := before[id]
+		if j := m.jobs[id]; j != nil && j.moving() && j.reached(facts) {
+			m.reachedLocked(j) // the loop has not looked yet
+		}
+		switch j := m.jobs[id]; {
+		case !ok:
+			return engine.Conflict("MacHarbor has not changed “" + Name(id) + "”.")
+		case j != nil && j.moving() && !j.undo:
+			return engine.Conflict("“" + Name(id) + "” is being set up now.")
+		case !facts.Known(id):
+			return engine.Conflict("MacHarbor could not read “" + Name(id) + "” from the Mac. Try again.")
+		case !facts.Set[id]:
+			off = append(off, id)
+		case j != nil && j.state == StateNeeds:
+			m.setLocked(j, StateWaiting, "") // opens its window again
+		case j == nil || !j.moving():
+			todo = append(todo, Change{id, old.Value})
+		}
+	}
+	if len(off) > 0 {
+		if err := Forget(m.opts.Before, off); err != nil {
+			return err
+		}
+	}
+	start := false
+	for _, c := range todo {
+		j := &job{id: c.ID, value: c.Value, undo: true, ctx: context.WithoutCancel(ctx), state: StateWaiting}
+		if err := c.Check(); err != nil { // the others go back all the same
+			j.state, j.why = StateFailed, err.Error()
+		} else {
+			start = true
+		}
+		m.jobs[c.ID] = j
+	}
+	if start {
+		m.startLocked()
+	}
 	return nil
 }
 
-// Remember stores the values of items from before MacHarbor changed them. An
-// older value stays: it is the one of the user.
-func Remember(path string, facts Facts, ids []string) error {
-	before := map[string]string{}
+// Old is the value of an item from before MacHarbor changed it.
+type Old struct {
+	Value string `json:"value"`
+	// Set means that the change was seen on the Mac. Until then there is
+	// nothing to undo, and nothing that could be lost.
+	Set bool `json:"set"`
+}
+
+// LoadBefore reads the values from before MacHarbor changed them.
+func LoadBefore(path string) (map[string]Old, error) {
+	before := map[string]Old{}
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		err = json.Unmarshal(raw, &before)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read the settings from before: %w", err)
+		return nil, fmt.Errorf("read the settings from before: %w", err)
 	}
-	for _, id := range ids {
-		if value, known := facts.Before[id]; known {
-			if _, ok := before[id]; !ok {
-				before[id] = value
-			}
-		}
-	}
-	if raw, err = json.MarshalIndent(before, "", "  "); err != nil {
+	return before, nil
+}
+
+func saveBefore(path string, before map[string]Old) error {
+	raw, err := json.MarshalIndent(before, "", "  ")
+	if err != nil {
 		return err
 	}
 	return auth.WriteFileAtomic(path, append(raw, '\n'))
+}
+
+// Remember stores the values of items from before MacHarbor changes them. The
+// value from before the first change that worked stays: it is the user's own.
+func Remember(path string, facts Facts, ids []string) error {
+	before, err := LoadBefore(path)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if value, known := facts.Before[id]; known && !before[id].Set {
+			before[id] = Old{Value: value}
+		}
+	}
+	return saveBefore(path, before)
+}
+
+// Confirm notes which changes are seen on the Mac.
+func Confirm(path string, facts Facts) error {
+	before, err := LoadBefore(path)
+	if err != nil {
+		return err
+	}
+	return confirm(path, before, facts)
+}
+
+func confirm(path string, before map[string]Old, facts Facts) error {
+	changed := false
+	for id, old := range before {
+		if !old.Set && facts.Set[id] {
+			before[id], changed = Old{old.Value, true}, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return saveBefore(path, before)
+}
+
+// Forget drops the values of items that were put back.
+func Forget(path string, ids []string) error {
+	before, err := LoadBefore(path)
+	if err != nil {
+		return err
+	}
+	n := len(before)
+	for _, id := range ids {
+		delete(before, id)
+	}
+	if len(before) == n {
+		return nil
+	}
+	return saveBefore(path, before)
 }
 
 // Skip leaves an item as it is. "password" closes the password window.
@@ -308,17 +500,35 @@ func (m *Manager) Skip(id string) {
 	}
 }
 
+// reachedLocked ends a change that worked.
+func (m *Manager) reachedLocked(j *job) {
+	if j.undo {
+		m.setLocked(j, StateUndone, "")
+	} else {
+		m.setLocked(j, StateDone, "")
+	}
+}
+
 func (m *Manager) setLocked(j *job, state, why string) {
 	j.state, j.why = state, why
 	switch state {
 	case StateApplying, StateNeeds:
 		if j.task == nil && m.opts.Tasks != nil {
 			s, _ := find(j.id)
-			j.task = m.opts.Tasks.Begin(j.ctx, "set", "server", s.name)
+			action := "set"
+			if j.undo {
+				action = "undo"
+			}
+			j.task = m.opts.Tasks.Begin(j.ctx, action, "server", s.name)
 		}
-	case StateDone, StateFailed, StateSkipped:
+	case StateDone, StateFailed, StateSkipped, StateUndone:
+		if state == StateUndone {
+			if err := Forget(m.opts.Before, []string{j.id}); err != nil {
+				slog.Warn("server setup", "err", err)
+			}
+		}
 		if j.task != nil {
-			j.task.End(map[string]string{StateDone: tasklog.StateDone, StateFailed: tasklog.StateFailed, StateSkipped: tasklog.StateCanceled}[state], why)
+			j.task.End(map[string]string{StateDone: tasklog.StateDone, StateUndone: tasklog.StateDone, StateFailed: tasklog.StateFailed, StateSkipped: tasklog.StateCanceled}[state], why)
 			j.task = nil
 		}
 	}
@@ -358,7 +568,7 @@ func (m *Manager) run() {
 		}
 		switch w {
 		case automatic:
-			m.finish(jobs, m.opts.System.Change(m.ctx, jobs[0].id))
+			m.finish(jobs, m.opts.System.Change(m.ctx, Change{jobs[0].id, jobs[0].value}))
 		case password:
 			m.askPassword(jobs)
 		case byHand:
@@ -379,8 +589,8 @@ func (m *Manager) finish(jobs []*job, err error) {
 		for _, j := range jobs {
 			switch {
 			case !j.moving():
-			case facts.Set[j.id]:
-				m.setLocked(j, StateDone, "")
+			case j.reached(facts):
+				m.reachedLocked(j)
 			case last:
 				why := refused
 				if err != nil {
@@ -401,9 +611,9 @@ func (m *Manager) finish(jobs []*job, err error) {
 }
 
 func (m *Manager) askPassword(jobs []*job) {
-	var ids []string
+	var list []Change
 	for _, j := range jobs {
-		ids = append(ids, j.id)
+		list = append(list, Change{j.id, j.value})
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	defer cancel()
@@ -415,13 +625,13 @@ func (m *Manager) askPassword(jobs []*job) {
 	go func() {
 		defer close(watched)
 		for sleep(ctx, m.opts.Poll); ctx.Err() == nil; sleep(ctx, m.opts.Poll) {
-			if facts := m.read(false); !slices.ContainsFunc(ids, func(id string) bool { return !facts.Set[id] }) {
+			if facts := m.read(false); !slices.ContainsFunc(jobs, func(j *job) bool { return !j.reached(facts) }) {
 				sleep(ctx, 3*m.opts.Poll) // the script may still be at work
 				cancel()
 			}
 		}
 	}()
-	err := m.opts.System.Admin(ctx, ids)
+	err := m.opts.System.Admin(ctx, list)
 	if ctx.Err() != nil {
 		err = nil // the state of the Mac decides
 	}
@@ -449,8 +659,8 @@ func (m *Manager) waitForUser(j *job, opened string) string {
 	m.mu.Lock()
 	switch {
 	case !j.moving(): // skipped just now
-	case facts.Set[j.id]:
-		m.setLocked(j, StateDone, "")
+	case j.reached(facts):
+		m.reachedLocked(j)
 	case j.state != StateNeeds:
 		m.setLocked(j, StateNeeds, "")
 		opened = ""
@@ -477,19 +687,20 @@ func (m *Manager) waitForUser(j *job, opened string) string {
 // WaitPassword returns when no password window is open, and tells whether it
 // had to wait.
 func (m *Manager) WaitPassword(ctx context.Context) (waited bool) {
-	for ; ctx.Err() == nil; waited = true {
-		m.mu.Lock()
-		busy := slices.ContainsFunc(specs, func(s spec) bool {
-			j := m.jobs[s.id]
-			return s.way == password && j != nil && j.moving()
-		})
-		m.mu.Unlock()
-		if !busy {
-			break
-		}
+	for ; ctx.Err() == nil && m.NeedsPassword(); waited = true {
 		sleep(ctx, m.opts.Poll)
 	}
 	return waited
+}
+
+// NeedsPassword tells whether a change waits for the Mac password.
+func (m *Manager) NeedsPassword() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(specs, func(s spec) bool {
+		j := m.jobs[s.id]
+		return s.way == password && j != nil && j.moving()
+	})
 }
 
 // Close stops all changes and waits for them.

@@ -40,12 +40,54 @@ func (m *mac) set(ids ...string) {
 	}
 }
 
+// unset gives items the value that they had before.
+func (m *mac) unset(ids ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range ids {
+		if id != m.refuse {
+			m.facts.Set[id], m.facts.Before[id] = false, old(id)
+		}
+	}
+}
+
+func (m *mac) change(c Change) {
+	if c == On(c.ID) {
+		m.set(c.ID)
+	} else {
+		m.unset(c.ID)
+	}
+}
+
+// old is a value that is not the one of a server.
+func old(id string) string {
+	switch id {
+	case "sleep":
+		return "10"
+	case "saver":
+		return "1200"
+	case "power", "plug":
+		return "0"
+	case "updates":
+		return "AutomaticallyInstallMacOSUpdates= AutomaticCheckEnabled= AutomaticDownload=1 CriticalUpdateInstall= ConfigDataInstall="
+	}
+	return "off"
+}
+
+// text names a change; one that goes back has its value.
+func text(c Change) string {
+	if c == On(c.ID) {
+		return c.ID
+	}
+	return c.ID + "=" + c.Value
+}
+
 func (m *mac) steps() string { m.mu.Lock(); defer m.mu.Unlock(); return strings.Join(m.log, ", ") }
 
 func newMac(set ...string) *mac {
 	m := &mac{facts: Facts{Set: map[string]bool{}, Unavailable: map[string]string{}, Before: map[string]string{}}}
 	for _, s := range specs {
-		m.facts.Before[s.id] = "old"
+		m.facts.Before[s.id] = old(s.id)
 	}
 	for _, id := range set {
 		m.facts.Set[id] = true
@@ -66,9 +108,13 @@ func manager(t *testing.T, c *mac) (*Manager, *tasklog.Log) {
 				f.Set, f.Before = maps.Clone(f.Set), maps.Clone(f.Before)
 				return f
 			},
-			Change: func(_ context.Context, id string) error { c.say("change " + id); c.set(id); return nil },
-			Admin: func(ctx context.Context, ids []string) error {
-				c.say("password " + strings.Join(ids, " "))
+			Change: func(_ context.Context, ch Change) error { c.say("change " + text(ch)); c.change(ch); return nil },
+			Admin: func(ctx context.Context, list []Change) error {
+				var names []string
+				for _, ch := range list {
+					names = append(names, text(ch))
+				}
+				c.say("password " + strings.Join(names, " "))
 				if c.hold != nil {
 					select {
 					case <-c.hold:
@@ -79,7 +125,9 @@ func manager(t *testing.T, c *mac) (*Manager, *tasklog.Log) {
 				if c.err != nil {
 					return c.err
 				}
-				c.set(ids...)
+				for _, ch := range list {
+					c.change(ch)
+				}
 				return nil
 			},
 			Open: func(_ context.Context, id string) error {
@@ -216,7 +264,7 @@ func TestOpenAgain(t *testing.T) {
 	c.openErr = nil
 	c.mu.Unlock()
 	apply(t, m, "share")
-	for strings.Count(c.steps(), "open share") != 2 || state(m, "share") != (Item{ID: "share", State: StateNeeds}) {
+	for strings.Count(c.steps(), "open share") != 2 || state(m, "share").State != StateNeeds || state(m, "share").Why != "" {
 		time.Sleep(time.Millisecond)
 	}
 }
@@ -290,14 +338,14 @@ func TestTheOldestValueStays(t *testing.T) {
 	c.facts.Set["sleep"] = false // someone changed it back
 	c.mu.Unlock()
 	time.Sleep(5 * time.Millisecond)
-	if got := state(m, "sleep").State; got != StateOff {
-		t.Fatal(got)
+	if got := state(m, "sleep"); got.State != StateOff || !got.Reset {
+		t.Fatalf("%+v", got)
 	}
 	apply(t, m, "sleep", "saver")
 	wait(t, m, "saver", StateDone)
 	raw, err := os.ReadFile(m.opts.Before)
-	var before map[string]string
-	if err != nil || json.Unmarshal(raw, &before) != nil || !maps.Equal(before, map[string]string{"sleep": "old", "saver": "old"}) {
+	var before map[string]Old
+	if err != nil || json.Unmarshal(raw, &before) != nil || !maps.Equal(before, map[string]Old{"sleep": {"10", true}, "saver": {"1200", true}}) {
 		t.Fatal(err, string(raw))
 	}
 	if err := os.WriteFile(m.opts.Before, []byte("{"), 0o600); err != nil {
@@ -328,7 +376,184 @@ func TestCloseWithAnOpenWindow(t *testing.T) {
 }
 
 func TestCommand(t *testing.T) {
-	if got := Command("/Users/x/My Apps/it's/macharbor", []string{"ssh"}); got != `'/Users/x/My Apps/it'\''s/macharbor' server apply ssh` {
+	if got := Command("/Users/x/My Apps/it's/macharbor", "apply", []string{"ssh"}); got != `'/Users/x/My Apps/it'\''s/macharbor' server apply ssh` {
 		t.Fatal(got)
+	}
+}
+
+func undo(t *testing.T, m *Manager, ids ...string) {
+	t.Helper()
+	if err := m.Undo(context.Background(), ids); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUndoPutsTheOldValuesBack(t *testing.T) {
+	c := newMac("power")
+	m, tasks := manager(t, c)
+	apply(t, m, "sleep", "power", "saver", "updates", "ssh", "share", "apps")
+	wait(t, m, "share", StateNeeds)
+	c.set("share")
+	wait(t, m, "share", StateDone)
+	if it := state(m, "sleep"); it.Before == nil || *it.Before != "10" || it.Undo || it.Reset {
+		t.Fatalf("%+v", it)
+	}
+	if err := m.Undo(context.Background(), []string{"power"}); err == nil {
+		t.Fatal("MacHarbor has not set this one")
+	}
+	c.mu.Lock()
+	c.log = nil
+	c.hold = make(chan struct{})
+	c.mu.Unlock()
+	undo(t, m, "sleep", "saver", "updates", "ssh", "share", "apps")
+	for !m.View().Password {
+		time.Sleep(time.Millisecond)
+	}
+	if v := m.View(); v.Command != "/opt/macharbor server undo sleep updates ssh" || !state(m, "ssh").Undo {
+		t.Fatalf("%+v", v)
+	}
+	if err := m.Apply(context.Background(), []string{"ssh"}); err == nil {
+		t.Fatal("applied while it is being put back")
+	}
+	close(c.hold)
+	if it := wait(t, m, "share", StateNeeds); !it.Undo {
+		t.Fatalf("%+v", it)
+	}
+	c.unset("share")
+	for _, id := range []string{"sleep", "saver", "updates", "ssh", "share", "apps"} {
+		if it := wait(t, m, id, StateUndone); it.Before != nil || it.Reset {
+			t.Errorf("%+v", it)
+		}
+	}
+	if got, want := c.steps(), "change saver=1200, change apps=off, password sleep=10 updates="+old("updates")+" ssh=off, open share"; got != want {
+		t.Fatal(got)
+	}
+	for { // the loop sees the last switch a moment later than the page
+		if b, err := LoadBefore(m.opts.Before); err != nil {
+			t.Fatal(err)
+		} else if len(b) == 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if e := tasks.Since(0).Tasks[len(tasks.Since(0).Tasks)-1]; e.Action != "undo" || e.State != tasklog.StateDone {
+		t.Fatalf("%+v", e)
+	}
+	apply(t, m, "saver") // and once more
+	if it := wait(t, m, "saver", StateDone); it.Before == nil || *it.Before != "1200" {
+		t.Fatalf("%+v", it)
+	}
+}
+
+func TestUndoThatFailsCanBeRepeated(t *testing.T) {
+	c := newMac()
+	m, _ := manager(t, c)
+	apply(t, m, "ssh")
+	wait(t, m, "ssh", StateDone)
+	c.mu.Lock()
+	c.err = macadmin.ErrClosed
+	c.mu.Unlock()
+	undo(t, m, "ssh")
+	if it := wait(t, m, "ssh", StateFailed); !it.Undo || it.Before == nil || m.View().Command != "/opt/macharbor server undo ssh" {
+		t.Fatalf("%+v", it)
+	}
+	c.mu.Lock()
+	c.err = nil
+	c.mu.Unlock()
+	undo(t, m, "ssh")
+	wait(t, m, "ssh", StateUndone)
+}
+
+func TestUndoOfWhatIsOffOnlyForgets(t *testing.T) {
+	c := newMac()
+	m, _ := manager(t, c)
+	apply(t, m, "saver")
+	wait(t, m, "saver", StateDone)
+	c.unset("saver")
+	for !state(m, "saver").Reset {
+		time.Sleep(time.Millisecond)
+	}
+	undo(t, m, "saver")
+	if it := state(m, "saver"); it.State != StateOff || it.Reset || it.Before != nil || c.steps() != "change saver" {
+		t.Fatalf("%+v %s", it, c.steps())
+	}
+}
+
+func TestAChangeThatDidNotHappenLeavesNothingToUndo(t *testing.T) {
+	c := newMac()
+	c.err = macadmin.ErrClosed
+	m, _ := manager(t, c)
+	apply(t, m, "ssh", "share")
+	wait(t, m, "share", StateNeeds)
+	m.Skip("share")
+	for _, id := range []string{"ssh", "share"} {
+		if it := state(m, id); it.Before != nil || it.Reset {
+			t.Errorf("%+v", it)
+		}
+	}
+}
+
+func TestUndoRefusesAValueThatNoMacHas(t *testing.T) {
+	c := newMac("sleep", "updates", "ssh", "saver")
+	m, _ := manager(t, c)
+	if err := saveBefore(m.opts.Before, map[string]Old{"sleep": {"1; id", true}, "updates": {"x=1", true}, "ssh": {"", true}, "saver": {"60", true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Undo(context.Background(), []string{"rm"}); err == nil {
+		t.Error("rm accepted")
+	}
+	undo(t, m, "sleep", "updates", "ssh", "saver")
+	for _, id := range []string{"sleep", "updates", "ssh"} {
+		if it := state(m, id); it.State != StateFailed || !it.Undo || it.Why == "" || it.Before == nil {
+			t.Errorf("%+v", it)
+		}
+	}
+	wait(t, m, "saver", StateUndone) // the others go back all the same
+	if c.steps() != "change saver=60" {
+		t.Fatal(c.steps())
+	}
+}
+
+// The user runs the command in a terminal and then closes the window.
+func TestSkipKeepsTheOldValueOfWhatHasChanged(t *testing.T) {
+	c := newMac()
+	c.hold = make(chan struct{})
+	m, _ := manager(t, c)
+	apply(t, m, "sleep", "ssh")
+	for !m.View().Password {
+		time.Sleep(time.Millisecond)
+	}
+	c.set("sleep")
+	m.Skip("password")
+	for m.View().Password {
+		time.Sleep(time.Millisecond)
+	}
+	if it := state(m, "sleep"); it.Before == nil || *it.Before != "10" {
+		t.Fatalf("%+v", it)
+	}
+	if it := state(m, "ssh"); it.Before != nil || it.Reset {
+		t.Fatalf("%+v", it)
+	}
+}
+
+func TestAMacThatDoesNotAnswerIsNotOff(t *testing.T) {
+	c := newMac()
+	m, _ := manager(t, c)
+	apply(t, m, "ssh")
+	wait(t, m, "ssh", StateDone)
+	m.View() // sees the change
+	c.mu.Lock()
+	c.facts.Set["ssh"] = false
+	delete(c.facts.Before, "ssh")
+	c.mu.Unlock()
+	time.Sleep(5 * time.Millisecond)
+	if it := state(m, "ssh"); it.Reset {
+		t.Fatalf("%+v", it)
+	}
+	if err := m.Undo(context.Background(), []string{"ssh"}); err == nil {
+		t.Fatal("undone without a look")
+	}
+	if b, _ := LoadBefore(m.opts.Before); b["ssh"] != (Old{"off", true}) {
+		t.Fatal(b)
 	}
 }
