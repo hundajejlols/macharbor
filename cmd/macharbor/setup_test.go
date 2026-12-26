@@ -21,6 +21,7 @@ import (
 
 	"github.com/hundajejlols/macharbor/internal/auth"
 	"github.com/hundajejlols/macharbor/internal/config"
+	"github.com/hundajejlols/macharbor/internal/macsetup"
 	"github.com/hundajejlols/macharbor/internal/programs"
 )
 
@@ -248,7 +249,7 @@ func TestServeSetupHandsOverToLaunchd(t *testing.T) {
 func TestServeSetupHandsOverAfterInstalls(t *testing.T) {
 	installing := make(chan struct{})
 	old := waitInstalls
-	waitInstalls = func(ctx context.Context, _ *programs.Manager) {
+	waitInstalls = func(ctx context.Context, _ *programs.Manager, _ *macsetup.Manager) {
 		select {
 		case <-installing:
 		case <-ctx.Done():

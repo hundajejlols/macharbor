@@ -52,7 +52,8 @@ mv macharbor-darwin-arm64 macharbor && chmod +x macharbor
 ```
 
 **3. Finish setup in your browser:** on the first run, MacHarbor opens a guided
-setup (creating your admin account, installing Homebrew, OrbStack, Tailscale,
+setup (creating your admin account, preparing the Mac to run all day as a
+server, installing Homebrew, OrbStack, Tailscale,
 Tart and QEMU as you need them, choosing LAN-only or Tailscale access, and
 optionally enabling start at login). On a **headless Mac mini**, open one of the
 setup links printed in the terminal from another computer. Accept the
@@ -112,6 +113,9 @@ As of December 2026:
   host and running workloads behind dedicated logins, plus `mhb ls` and
   `mhb enter <id|name>` (built into the Shell tab, or usable via symlink from
   Terminal/SSH).
+- **Server setup for the Mac:** one click, or a question for each thing, for no
+  sleep, power recovery, macOS updates that wait, SSH, Screen Sharing and
+  automatic login; `macharbor server` does the same in a terminal.
 - **Signed opt-in updates:** Ed25519-verified updates from the panel or
   `macharbor update`, with one-command rollback and no surprise auto-restarts.
 
@@ -141,7 +145,6 @@ As of December 2026:
 What is planned next (tracked in order of delivery):
 
 - [ ] **Homebrew tap** (`brew install`) and Homebrew update support in the panel
-- [ ] **macOS server mode** to tune a Mac for always-on headless operation
 - [ ] **Native macOS services** (such as Ollama) managed alongside containers
 - [ ] **Background tasks & activity log bar** in the panel
 

@@ -41,15 +41,29 @@ it.
 ## Running unattended (headless Mac mini)
 
 To bring a headless Mac mini back online by itself after a reboot or a power
-loss:
+loss, use **Server**: a step of the first-run setup, and later a tab when you
+click the name of your Mac in the panel. **Express** sets everything,
+**Advanced** asks about each thing first.
 
-1. **Automatic login:** System Settings → Users & Groups → **Automatically log
-   in as** (FileVault must be off).
-2. **Power recovery:** System Settings → Energy → **Start up automatically
-   after a power failure**.
-3. **Prevent sleep:** System Settings → Energy → **Prevent automatic sleeping
-   when the display is off**.
-4. **OrbStack at login:** OrbStack → Settings → General → start at login.
+| Setting | Who changes it |
+| --- | --- |
+| Never sleep; start after a power failure; start when power is connected (macOS 26.5, newer desktop Macs) | MacHarbor, after your Mac password |
+| macOS updates download but wait for you; security fixes still install | MacHarbor, after your Mac password |
+| SSH | MacHarbor, after your Mac password |
+| Screen saver off; OrbStack and Tailscale open at login | MacHarbor |
+| Screen Sharing; automatic login (FileVault must be off) | You, in System Settings that MacHarbor opens on the Mac |
+
+macOS asks for the password in a window on the Mac's own screen, never in the
+browser. With only SSH, use a terminal instead:
+
+```sh
+~/macharbor/macharbor server          # show what is set
+~/macharbor/macharbor server apply    # set everything that is possible
+```
+
+OrbStack and Tailscale are opened by MacHarbor when it starts at login, once per
+login. With FileVault on, someone has to log in after each restart; on macOS 26
+you can unlock the Mac over SSH from your home network.
 
 > [!NOTE]
 > Automatic login leaves the Mac's local session unlocked for anyone with
@@ -70,6 +84,8 @@ loss:
 Other commands:
 
 - `macharbor version` — print the installed version.
+- `macharbor server` and `macharbor server apply [item...]` — show or change what
+  makes this Mac a server.
 - `macharbor update` — check, install, or roll back releases (see
   [Updating](updating.md)).
 - `macharbor admin set-password --user <name>` — set or change the panel

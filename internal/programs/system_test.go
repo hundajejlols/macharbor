@@ -2,15 +2,12 @@ package programs
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -40,8 +37,7 @@ func TestSignature(t *testing.T) {
 	}
 }
 
-// The AppleScript runs here without the password window and without root, with
-// fake pkgutil and installer.
+// The script runs here without root, with fake pkgutil and installer.
 func TestRootScriptChecksItsOwnCopy(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "installed")
@@ -63,11 +59,8 @@ func TestRootScriptChecksItsOwnCopy(t *testing.T) {
 		if err := os.WriteFile(pkg, []byte(c.pkg), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		script := strings.NewReplacer(asAdministrator, "", "with prompt msg", "", "/usr/sbin/pkgutil", pkgutil, "/usr/sbin/installer", installer).Replace(passwordWindow("927JGANW46"))
-		if strings.Contains(script, "administrator") {
-			t.Fatal("this would ask for the password")
-		}
-		out, err := exec.Command("/usr/bin/osascript", "-e", script, pkg, "x").CombinedOutput()
+		script := strings.NewReplacer("TEAM", "927JGANW46", "/usr/sbin/pkgutil", pkgutil, "/usr/sbin/installer", installer).Replace(rootScript)
+		out, err := exec.Command("/bin/sh", "-c", script, "sh", pkg).CombinedOutput()
 		if (err == nil) != c.ok {
 			t.Fatalf("%s: %v %s", name, err, out)
 		}
@@ -110,44 +103,6 @@ func TestDownload(t *testing.T) {
 }
 
 // Homebrew's curl must not outlive a canceled install.
-func TestCancelEndsTheWholeGroup(t *testing.T) {
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- run(ctx, nil, "/bin/sh", "-c", `(trap "" TERM; sleep 60) & echo $! > "$0.new"; mv "$0.new" "$0"; wait`, pidFile)
-	}()
-	var pid int
-	for range 500 {
-		if b, err := os.ReadFile(pidFile); err == nil {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if pid == 0 {
-		t.Fatal("did not start")
-	}
-	cancel()
-	if err := <-done; err != context.Canceled {
-		t.Fatal(err)
-	}
-	for range 200 {
-		if syscall.Kill(pid, 0) != nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("a child still runs")
-}
-
-func TestRunTellsTheReason(t *testing.T) {
-	err := run(context.Background(), nil, "/bin/sh", "-c", "echo start; echo 'Error: no space left'; echo hint; exit 1")
-	if err == nil || err.Error() != "no space left" {
-		t.Fatal(err)
-	}
-}
-
 func TestDownloadFromASilentServer(t *testing.T) {
 	old := stallTimeout
 	stallTimeout = 50 * time.Millisecond
@@ -189,19 +144,5 @@ func TestInstallerStarted(t *testing.T) {
 	}
 	if installerStarted(pattern, me+1, before) || installerStarted(pattern, me, time.Now().Add(time.Minute)) {
 		t.Fatal("of another user, or an old one")
-	}
-}
-
-func TestWhyThePasswordWindowFailed(t *testing.T) {
-	for in, want := range map[string]string{
-		"0:1: execution error: User canceled. (-128)":                                            "was closed",
-		"0:92: execution error: The administrator user name or password was incorrect. (-60007)": "started over SSH",
-	} {
-		if err := windowError(errors.New(in), true); !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v", in, err)
-		}
-	}
-	if err := windowError(errors.New("password was incorrect. (-60007)"), false); strings.Contains(err.Error(), "SSH") {
-		t.Error(err)
 	}
 }

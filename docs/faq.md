@@ -2,12 +2,13 @@
 
 ## How do I set up a headless Mac mini as a home server?
 
-1. Install [OrbStack](https://orbstack.dev) to run containers and Linux
-   machines.
-2. Install MacHarbor following the [Quick start](../README.md#quick-start) and
-   finish the first-run setup from another computer on your network.
-3. Enable **Start at login** and configure automatic login, power recovery, and
-   sleep prevention using the [Headless Mac mini guide](headless-setup.md).
+1. Install MacHarbor following the [Quick start](../README.md#quick-start) and
+   open the first-run setup from another computer on your network.
+2. In the step **Server**, choose **Express**: no sleep, power recovery, SSH,
+   Screen Sharing and automatic login. See the
+   [Headless Mac mini guide](headless-setup.md).
+3. In the step **Programs**, install Homebrew and [OrbStack](https://orbstack.dev),
+   which runs containers and Linux machines. Keep **Start at login** on.
 
 Once configured, you can disconnect the monitor, keyboard, and mouse and manage
 everything from a browser on your laptop or phone.

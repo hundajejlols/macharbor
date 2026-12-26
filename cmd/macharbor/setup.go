@@ -20,6 +20,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/autostart"
 	"github.com/hundajejlols/macharbor/internal/config"
 	"github.com/hundajejlols/macharbor/internal/execx"
+	"github.com/hundajejlols/macharbor/internal/macsetup"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
 	"github.com/hundajejlols/macharbor/internal/programs"
@@ -115,7 +116,7 @@ func runSetup(ctx context.Context, cfg config.Config, p setupParams, errw io.Wri
 	setup := api.NewSetup(api.SetupOptions{
 		AuthPath: filepath.Join(cfg.DataDir, "admin.json"),
 		Save: func(allow bool) error {
-			return config.SaveSettings(p.settingsPath, config.Settings{AllowTailscale: allow, SetupPending: true})
+			return config.UpdateSettings(p.settingsPath, func(s *config.Settings) { s.AllowTailscale, s.SetupPending = allow, true })
 		},
 	})
 	// The code protects the setup, so it may be opened over Tailscale before
@@ -202,7 +203,11 @@ func newPrograms(cfg config.Config, tasks *tasklog.Log, orb *orbstack.Provider) 
 }
 
 // waitInstalls is replaced in tests, which must not install anything.
-var waitInstalls = func(ctx context.Context, m *programs.Manager) { m.WaitInstalls(ctx) }
+var waitInstalls = func(ctx context.Context, p *programs.Manager, s *macsetup.Manager) {
+	// An install can start while the password window is open.
+	for p.WaitInstalls(ctx); s.WaitPassword(ctx); p.WaitInstalls(ctx) {
+	}
+}
 
 // handOver starts the launchd agent that the setup has written. False means
 // that this process has to go on as the server.

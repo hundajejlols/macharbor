@@ -34,6 +34,7 @@
     download: 'M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14',
     shield: 'M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z',
     blocked: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM6.5 6.5l11 11',
+    minus: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM8 12h8',
     check: 'M5 12.5l4.5 4.5L19 7.5',
   };
   const filled = new Set(['play', 'stop']);

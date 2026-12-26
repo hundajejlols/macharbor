@@ -63,6 +63,7 @@ func usageFor(w io.Writer, prog string) {
 	fmt.Fprintln(w, "  version   print version")
 	fmt.Fprintln(w, "  serve     run the server (--data-dir, --listen, --allow-tailscale, --console-idle, --no-update-check)")
 	fmt.Fprintln(w, "  admin     admin set-password --user <name> [--data-dir <dir>]")
+	fmt.Fprintln(w, "  server    show or change what makes this Mac a server ([apply [item...]], --data-dir)")
 	fmt.Fprintln(w, "  update    install the latest release (--check, --yes, --rollback)")
 	fmt.Fprintln(w, "  ls        list containers, machines, and VMs with IDs [--data-dir <dir>]")
 	fmt.Fprintln(w, "  enter     open a shell in a container, machine, or VM [--data-dir <dir>] <id|name>")
@@ -89,6 +90,8 @@ func runWithProg(prog string, args []string, in *os.File, errw io.Writer) int {
 		return adminCmd(args[1:], in, errw)
 	case "serve":
 		return serve(args[1:], errw)
+	case "server":
+		return serverCmd(context.Background(), prog, args[1:], errw, defaultServerDeps)
 	case "update":
 		d, err := defaultUpdateDeps(in, errw)
 		if err != nil {
@@ -245,6 +248,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	}
 	apps := newPrograms(cfg, tasks, prov)
 	defer apps.Close()
+	managed := underLaunchd(os.Getenv("XPC_SERVICE_NAME"), os.Getppid())
 	var hostBinDir string
 	resolvedExe, err := resolvedExecutable()
 	if err != nil {
@@ -254,6 +258,8 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	} else {
 		hostBinDir = dir
 	}
+	serverSetup := newServerSetup(cfg, settingsPath, resolvedExe, managed, tasks)
+	defer serverSetup.Close()
 	sampler := hoststats.NewSampler()
 	metricStore := metrics.NewStore()
 	collector := &metrics.Collector{
@@ -295,10 +301,10 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 			URLs:           func() []api.SetupURL { return panelURLs(ln.Addr().String(), mdns, interfaceIPs()) },
 			TailscaleFlag:  tailscaleFlag,
 			AllowTailscale: tailscale.Load,
-			Managed:        underLaunchd(os.Getenv("XPC_SERVICE_NAME"), os.Getppid()),
+			Managed:        managed,
 			Autostart:      func() error { return writeAgent(args) },
 			Save: func(allow bool) error {
-				if err := config.SaveSettings(settingsPath, config.Settings{AllowTailscale: allow}); err != nil {
+				if err := config.UpdateSettings(settingsPath, func(s *config.Settings) { s.AllowTailscale, s.SetupPending = allow, false }); err != nil {
 					return err
 				}
 				if tailscaleFlag == nil {
@@ -310,7 +316,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 				// The user may close the terminal now, also during an install.
 				signal.Ignore(syscall.SIGHUP)
 				waited := make(chan struct{})
-				go func() { defer close(waited); waitInstalls(ctx, apps); close(handedOver) }()
+				go func() { defer close(waited); waitInstalls(ctx, apps, serverSetup); close(handedOver) }()
 				select {
 				case <-waited:
 					return true
@@ -342,6 +348,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Tasks:         tasks,
 		FirstRun:      firstRun,
 		Programs:      apps,
+		Server:        serverSetup,
 	}), netx.LocalPrefixes(), tailscale.Load)
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
@@ -394,6 +401,14 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		})
 	}()
 	defer func() { stopVMStart(); <-vmStartDone }()
+
+	if managed && settings.OpenApps {
+		if session, err := loginSession(ctx, execx.OSRunner{}); err != nil {
+			slog.Warn("open the apps at login", "err", err)
+		} else {
+			go openAppsAtLogin(ctx, execx.OSRunner{}, session, appsMarker(cfg.DataDir), []string{"/Applications/OrbStack.app", "/Applications/Tailscale.app"})
+		}
+	}
 
 	if checker != nil {
 		checkCtx, stopCheck := context.WithCancel(ctx)

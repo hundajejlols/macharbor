@@ -3,6 +3,7 @@
   // First-run setup. The account is saved at once; the other steps belong to
   // the logged-in panel, so after a reload the user logs in and goes on.
   import { onDestroy, tick, untrack } from 'svelte';
+  import ServerSetup from '../components/ServerSetup.svelte';
   import Programs from '../components/Programs.svelte';
   import Waves from '../components/Waves.svelte';
   import { api } from '../lib/api.js';
@@ -12,7 +13,7 @@
   // account: who is logged in, '' before the first step.
   let { account, onready } = $props();
 
-  const steps = ['Account', 'Programs', 'Access', 'Start'];
+  const steps = ['Account', 'Server', 'Programs', 'Access', 'Start'];
 
   // The code leaves the address bar at once, so it is not kept in the history.
   let code = $state(codeFromHash(location.hash));
@@ -21,8 +22,9 @@
   let codeOk = $state(false);
   let info = $state(null); // answer of GET /api/first-run
   let programs = $state([]);
+  let macPassword = $state(false);
   let handOver = $state('none');
-  let step = $state(0); // 0..3, then 4 = done
+  let step = $state(0); // 0..4, then 5 = done
   let error = $state('');
   let notice = $state(''); // while the server starts
   let busy = $state(false);
@@ -97,7 +99,7 @@
   const running = $derived(stillInstalling(programs));
   const names = (list) => list.map((p) => p.name).join(', ');
 
-  function programsFail(e) {
+  function stepFail(e) {
     if (e.status !== 401) return false;
     onready();
     return true;
@@ -108,13 +110,14 @@
 
   // The last page has no list of programs that would keep this fresh.
   async function watchInstalls() {
-    while (step === 4 && !gone) {
+    while (step === 5 && !gone) {
       try {
         ({ programs } = await api.programs());
+        macPassword = (await api.server()).password;
       } catch (e) {
-        if (e.status === 401) programs = []; // the server has restarted, so all is done
+        if (e.status === 401) [programs, macPassword] = [[], false]; // the server has restarted, so all is done
       }
-      if (!running.length) return;
+      if (!running.length && !macPassword) return;
       await new Promise((done) => setTimeout(done, 2000));
     }
   }
@@ -126,7 +129,7 @@
       stepError(e);
       return;
     }
-    go(2);
+    go(3);
   }
 
   async function go(to) {
@@ -147,8 +150,9 @@
     } else if (step === 0) {
       error = accountError({ username, password, repeat });
       if (!error) createAccount();
-    } else if (step === 1) leavePrograms();
-    else if (step < 3) go(step + 1);
+    } else if (step === 1) go(2);
+    else if (step === 2) leavePrograms();
+    else if (step < 4) go(step + 1);
     else finish();
   }
 
@@ -164,7 +168,7 @@
       busy = false;
     }
     programs = [];
-    await go(4);
+    await go(5);
     watchInstalls();
     if (info.viaTailscale && !tailscale) {
       panel = 'away'; // this device has just lost access
@@ -176,13 +180,13 @@
 </script>
 
 <main class="wrap">
-  <form class="box" class:wide={step === 1} onsubmit={next} aria-labelledby="setup-title" novalidate>
+  <form class="box" class:wide={step === 1 || step === 2} onsubmit={next} aria-labelledby="setup-title" novalidate>
     <div class="hd">
       <Logo size={32} />
       <h1 id="setup-title">Welcome to MacHarbor</h1>
     </div>
 
-    {#if (info || codeOk) && step < 4}
+    {#if (info || codeOk) && step < 5}
       <ol class="steps" aria-label="Setup steps">
         {#each steps as name, i (name)}
           <li class:now={i === step} class:past={i < step} aria-current={i === step ? 'step' : undefined}>
@@ -221,10 +225,12 @@
         </div>
         {#if notice}<p class="hint" role="status">{notice}</p>{/if}
       {:else if step === 1}
+        <ServerSetup onleave={() => go(2)} onfail={stepFail} />
+      {:else if step === 2}
         <h2 tabindex="-1" bind:this={heading}>Get this Mac ready</h2>
         <p class="sub">{brew ? 'Take what you need, the rest can wait. You find this list later in the panel under Programs.' : 'Start with Homebrew. It then unlocks everything else. Take what you need, the rest can wait.'}</p>
-        <Programs onlist={(l) => (programs = l)} onfail={programsFail} />
-      {:else if step === 2}
+        <Programs onlist={(l) => (programs = l)} onfail={stepFail} />
+      {:else if step === 3}
         <h2 tabindex="-1" bind:this={heading}>Who can reach the panel?</h2>
         <fieldset disabled={info.tailscaleFlag !== null}>
           <legend class="sr-only">Access</legend>
@@ -244,7 +250,7 @@
         {:else if tailscale && !hasTailscale}
           <p class="hint">Tailscale is not running on this Mac. The panel accepts it as soon as it is.</p>
         {/if}
-      {:else if step === 3}
+      {:else if step === 4}
         <h2 tabindex="-1" bind:this={heading}>Keep it running</h2>
         {#if info.managed}
           <p>MacHarbor already starts by itself when you log in to this Mac.</p>
@@ -253,7 +259,7 @@
             <input type="checkbox" bind:checked={autostart} />
             <span><strong>Start MacHarbor when I log in to this Mac</strong><small>It then runs in the background and you can close the terminal.</small></span>
           </label>
-          {#if !autostart}<p class="hint">MacHarbor stops when you close the terminal window.</p>{/if}
+          {#if !autostart}<p class="hint">MacHarbor stops when you close the terminal window, and does not open OrbStack and Tailscale when you log in.</p>{/if}
         {/if}
       {:else}
         <div class="arrive" aria-hidden="true">
@@ -273,6 +279,9 @@
         {#if running.length}
           <p class="banner" role="status">Still installing: {names(running)}. It goes on in the background.{handOver === 'later' ? ' When it is done, MacHarbor restarts once and you log in again.' : ''}</p>
         {/if}
+        {#if macPassword}
+          <p class="banner" role="status">macOS still waits for your password, in a window on the Mac’s screen.{handOver === 'later' ? ' After that MacHarbor restarts once and you log in again.' : ''}</p>
+        {/if}
         {#if panel === 'away'}
           <p class="banner" role="status">Tailscale access is off now, so the panel does not open from here. Use a device in your home network.</p>
         {/if}
@@ -283,21 +292,23 @@
 
       {#if error}<p class="alert" role="alert">{error}</p>{/if}
 
-      <div class="footer">
-        {#if step > 1 && step < 4}<button class="btn" type="button" disabled={busy} onclick={() => go(step - 1)}>Back</button>{/if}
-        {#if step === 4 && panel === 'away'}
-          <!-- nothing to open from here -->
-        {:else if step === 4}
-          <button class="btn btn-primary" type="button" disabled={panel === 'waiting'} onclick={onready}>
-            {#if panel === 'waiting'}<span class="spinner" aria-hidden="true"></span>Starting…{:else}Open panel{/if}
-          </button>
-        {:else}
-          <button class="btn" class:btn-primary={step !== 1 || brew} type="submit" disabled={busy || (!account && !codeOk && step === 0 && !code.trim())}>
-            {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-            {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if step === 3}Finish{:else if step === 1 && !brew}Skip for now{:else}Next{/if}
-          </button>
-        {/if}
-      </div>
+      {#if step !== 1}
+        <div class="footer">
+          {#if step > 1 && step < 5}<button class="btn" type="button" disabled={busy} onclick={() => go(step - 1)}>Back</button>{/if}
+          {#if step === 5 && panel === 'away'}
+            <!-- nothing to open from here -->
+          {:else if step === 5}
+            <button class="btn btn-primary" type="button" disabled={panel === 'waiting'} onclick={onready}>
+              {#if panel === 'waiting'}<span class="spinner" aria-hidden="true"></span>Starting…{:else}Open panel{/if}
+            </button>
+          {:else}
+            <button class="btn" class:btn-primary={step !== 2 || brew} type="submit" disabled={busy || (!account && !codeOk && step === 0 && !code.trim())}>
+              {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+              {#if account && !info}Try again{:else if step === 0 && codeOk}Create account{:else if step === 4}Finish{:else if step === 2 && !brew}Skip for now{:else}Next{/if}
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
   </form>
 </main>

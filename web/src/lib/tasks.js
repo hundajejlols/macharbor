@@ -24,6 +24,7 @@ const TITLE = {
 };
 
 export function taskTitle({ action, kind, name }) {
+  if (kind === 'server') return `Server setting: ${name}`;
   if (kind === 'panel') return action === 'update' ? `Update MacHarbor to ${name}` : `Restart MacHarbor into ${name}`;
   const object = `${KIND[kind] ?? kind} ${name}`.trim();
   return TITLE[action]?.(object) ?? `${action} ${object}`;

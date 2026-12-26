@@ -29,7 +29,8 @@ type FirstRun struct {
 	Autostart func() error                    // prepares the start at login
 	Save      func(allowTailscale bool) error // stores the choice and ends the setup
 	// HandOver asks the server to go on under launchd. False means that it
-	// happens later, because programs are being installed.
+	// happens later, because programs are being installed or
+	// the Mac password is asked for.
 	HandOver func() (now bool)
 
 	mu   sync.Mutex

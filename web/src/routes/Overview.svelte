@@ -1,5 +1,6 @@
 <script>
   import AppsTable from '../components/AppsTable.svelte';
+  import ServerSetup from '../components/ServerSetup.svelte';
   import Programs from '../components/Programs.svelte';
   import BackupsTab from '../components/BackupsTab.svelte';
   import ChartPicks from '../components/ChartPicks.svelte';
@@ -168,6 +169,9 @@
     </section>
   {:else if tab === 'backups'}
     <div class="boxes"><BackupsTab /></div>
+  {/if}
+  {#if tab === 'server'}
+    <div class="programs"><ServerSetup /></div>
   {/if}
   {#if tab === 'programs'}
     <div class="programs"><Programs /></div>

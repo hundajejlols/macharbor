@@ -1,0 +1,115 @@
+package macsetup
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const mini = `AC Power:
+ autorestartatconnect 0
+ displaysleep         10
+ networkoversleep     0
+ sleep                1
+ autorestart          1
+`
+
+func TestFactsOfAMacMini(t *testing.T) {
+	a := answers{
+		custom: mini, caps: "Capabilities for AC Power:\n sleep\n autorestart\n autorestartatconnect\n",
+		battery: "Now drawing from 'AC Power'\n", fileVault: "FileVault is Off.\n",
+		services: "\t\"com.openssh.sshd\" => enabled\n\t\"com.apple.screensharing\" => disabled\n",
+		login:    "sysadminctl[1:2] Automatic login is OFF.\n",
+		updates:  "{\n    AutomaticDownload = 1;\n}\n", saver: "1200\n",
+	}
+	f := a.facts(false)
+	for id, want := range map[string]bool{"sleep": false, "power": true, "plug": false, "saver": false, "updates": false, "ssh": true, "share": false, "auto": false, "apps": false} {
+		if f.Set[id] != want {
+			t.Errorf("%s: %v", id, f.Set[id])
+		}
+	}
+	if len(f.Unavailable) != 0 || f.MacBook || f.FileVault || f.Before["sleep"] != "1" || f.Before["plug"] != "0" || f.Before["saver"] != "1200" || f.Before["ssh"] != "on" {
+		t.Fatalf("%+v", f)
+	}
+
+	a.custom, a.saver = strings.Replace(mini, "sleep                1", "sleep                0", 1), "0\n"
+	a.services, a.login = "\"com.openssh.sshd\" => true\n\"com.apple.screensharing\" => false\n", "sysadminctl[1:2] Automatic login user: ann\n"
+	a.user = "ann"
+	a.updates = "AutomaticallyInstallMacOSUpdates = 0;\n"
+	f = a.facts(true)
+	for id, want := range map[string]bool{"sleep": true, "saver": true, "updates": true, "ssh": false, "share": true, "auto": true, "apps": true} {
+		if f.Set[id] != want {
+			t.Errorf("%s: %v", id, f.Set[id])
+		}
+	}
+	a.user = "bob" // MacHarbor would not start in the account of ann
+	if f = a.facts(true); f.Set["auto"] {
+		t.Fatal("the login of another user counts")
+	}
+	a.user = "ann"
+	a.updates += "CriticalUpdateInstall = 0;\n" // security fixes must stay on
+	a.fileVault = "FileVault is On.\n"
+	if f = a.facts(true); f.Set["updates"] || f.Set["auto"] || !f.FileVault {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestFactsOfOtherMacs(t *testing.T) {
+	book := answers{custom: "Battery Power:\n sleep 1\nAC Power:\n sleep 0\n", caps: " autorestart\n", battery: " -InternalBattery-0 (id=1)\t80%\n"}.facts(false)
+	if !book.MacBook || !book.Set["sleep"] || book.Unavailable["power"] == "" || book.Unavailable["plug"] == "" {
+		t.Fatalf("%+v", book)
+	}
+	old := answers{custom: mini, caps: " sleep\n autorestart\n"}.facts(false)
+	if old.Unavailable["power"] != "" || !strings.Contains(old.Unavailable["plug"], "26.5") {
+		t.Fatalf("%+v", old)
+	}
+	// What could not be read is not a value to go back to.
+	if before := (answers{}).facts(false).Before; len(before) != 1 { // apps is a choice of MacHarbor
+		t.Error(before)
+	}
+	// Commands that say nothing must not look like "done".
+	for id, set := range (answers{}).facts(false).Set {
+		if set {
+			t.Error(id)
+		}
+	}
+	for id, set := range (answers{saver: "The domain/default pair of (com.apple.screensaver, idleTime) does not exist"}).facts(false).Set {
+		if set {
+			t.Error(id)
+		}
+	}
+}
+
+// The script runs here without root, with fake tools.
+func TestRootScript(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	fake := filepath.Join(dir, "tool")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho \"$@\" >> "+log+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.NewReplacer("/usr/bin/pmset", fake+" pmset", "/usr/bin/defaults", fake+" defaults", "/bin/launchctl", fake+" launchctl").Replace(rootScript)
+	run := func(ids ...string) string {
+		_ = os.Remove(log)
+		if out, err := exec.Command("/bin/sh", append([]string{"-c", script, "sh"}, ids...)...).CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatal(err, string(out))
+		}
+		raw, _ := os.ReadFile(log)
+		return string(raw)
+	}
+	if got := run("sleep", "ssh"); got != "pmset -c sleep 0\nlaunchctl enable system/com.openssh.sshd\nlaunchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist\n" {
+		t.Fatal(got)
+	}
+	if got := run("power", "plug"); got != "pmset -a autorestart 1\npmset -a autorestartatconnect 1\n" {
+		t.Fatal(got)
+	}
+	got := run("updates")
+	if strings.Count(got, "-bool true") != 4 || !strings.Contains(got, "AutomaticallyInstallMacOSUpdates -bool false") {
+		t.Fatal(got)
+	}
+	if got := run("share", "x; id", ""); got != "" {
+		t.Fatal(got)
+	}
+}

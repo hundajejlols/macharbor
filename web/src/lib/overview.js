@@ -2,6 +2,7 @@
 export const NODE_TABS = [
   { value: 'overview', label: 'Overview' },
   { value: 'backups', label: 'Backups' },
+  { value: 'server', label: 'Server' },
   { value: 'programs', label: 'Programs' },
   { value: 'shell', label: 'Shell' },
 ];

@@ -6,6 +6,13 @@ things.
 
 ## [Unreleased]
 
+- **Make this Mac a server:** a new step of the setup, also a tab on the page of your Mac.
+  **Express** does everything with one click, **Advanced** asks about each thing first:
+  never sleep, start again after a power failure and when power is connected, screen saver
+  off, macOS updates that wait for you, SSH, Screen Sharing, automatic login, OrbStack and
+  Tailscale at login. Your Mac password is asked once, on the Mac. Two switches stay yours,
+  because Apple does not let apps touch them; MacHarbor opens the right window. It never
+  turns off the disk encryption. In a terminal: `macharbor server`.
 - **Programs:** the setup and a new tab on the page of your Mac list Homebrew, OrbStack,
   Tailscale, Tart and QEMU, show what is installed, and install the rest with a button,
   real progress and a way to cancel. MacHarbor checks the signature of what it installs

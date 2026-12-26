@@ -148,7 +148,7 @@
             {/if}
             {#if !local}
               <details>
-                <summary>My Mac has no screen</summary>
+                <summary><Icon name="right" size={14} />My Mac has no screen</summary>
                 <p>On another Mac, open Screen Sharing and connect to:</p>
                 <div class="cmd"><code>{screen}</code><button class="btn" type="button" onclick={() => copy(screen)}>Copy</button></div>
                 <p class="small">Screen Sharing must be on: System Settings, General, Sharing.</p>
@@ -302,7 +302,7 @@
     margin: 8px 0;
   }
   summary {
-    cursor: pointer;
+    font-size: 13px;
   }
   .cmd {
     display: flex;

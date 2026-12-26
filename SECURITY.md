@@ -31,6 +31,16 @@ checked again on a copy that only root can change. OrbStack and QEMU come throug
 Homebrew, which checks their checksums. The Mac password is typed only into the window
 that macOS shows on the Mac.
 
+## Server settings of the Mac
+
+The step **Server** changes only a fixed list of macOS settings; the browser sends their
+IDs, never a command. What needs an administrator runs as one fixed script after macOS has
+asked for the Mac password in its own window. SSH and Screen Sharing let other devices in
+your network try to log in with your Mac account, and automatic login lets in whoever has
+the Mac in their hands; the page says so before the change. MacHarbor never turns off
+FileVault. The values from before the first change are kept in `server-before.json` in the
+data folder.
+
 ## Signed releases
 
 Releases after 0.1.3 include `SHA256SUMS.sig`, an Ed25519 signature of
