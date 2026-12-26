@@ -64,7 +64,9 @@ type Machines interface {
 type Options struct {
 	Docker        Docker
 	Machines      Machines
-	DataDir       string // for the settings and the journal
+	VMs           []engine.VMArchiver
+	HasOrbStack   func() bool // whether it is installed; nil: yes
+	DataDir       string      // for the settings and the journal
 	DefaultFolder string
 	ComposeDir    string // where MacHarbor keeps its Compose files
 	Home          string
@@ -120,13 +122,23 @@ type Manager struct {
 	jobs     sync.WaitGroup
 
 	autoRunning bool
-	autoProblem string // why a due run cannot start
+	autoProblem string    // why a due run cannot start
+	waitSince   time.Time // when a due run began to wait for OrbStack
+
+	shutdownLimit time.Duration // for a VM to shut down before its backup
+	offWait       time.Duration // for a VM that did not, before it is started again
+	offPoll       time.Duration
+	failSave      func(journal) error // for tests
 }
 
 // journal is kept on disk while a job has something to undo.
 type journal struct {
 	Action  string   `json:"action"`
+	Kind    string   `json:"kind,omitempty"` // "" in journals up to 0.5.0
 	Name    string   `json:"name"`
+	VM      string   `json:"vm,omitempty"`      // workload ID of a VM to start again
+	Staging string   `json:"staging,omitempty"` // VM that is being restored
+	Clone   string   `json:"clone,omitempty"`   // temporary copy of its files
 	Stopped []string `json:"stopped,omitempty"` // container IDs to start again
 	Partial string   `json:"partial,omitempty"` // unfinished backup
 	Folder  string   `json:"folder,omitempty"`  // that holds it
@@ -146,7 +158,7 @@ func New(o Options) (*Manager, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	m := &Manager{o: o}
+	m := &Manager{o: o, shutdownLimit: defaultShutdownLimit, offWait: cleanupTime, offPoll: defaultOffPoll}
 	if err := readJSON(m.settingsPath(), &m.settings); err != nil {
 		return nil, err
 	}
@@ -156,6 +168,9 @@ func New(o Options) (*Manager, error) {
 	}
 	if j.Action != "" {
 		m.journal = &j
+		if isVM(j.Kind) { // now, before VMs start with the Mac
+			finishAside(j)
+		}
 	}
 	return m, nil
 }
@@ -182,7 +197,15 @@ func writeJSON(path string, v any) error {
 func (m *Manager) settingsPath() string { return filepath.Join(m.o.DataDir, "backups.json") }
 func (m *Manager) journalPath() string  { return filepath.Join(m.o.DataDir, "backup-job.json") }
 
-func (m *Manager) saveJournal(j journal) error { return writeJSON(m.journalPath(), j) }
+func (m *Manager) saveJournal(j journal) error {
+	if m.failSave != nil {
+		if err := m.failSave(j); err != nil {
+			return err
+		}
+	}
+	return writeJSON(m.journalPath(), j)
+}
+
 func (m *Manager) clearJournal() {
 	if err := os.Remove(m.journalPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.Error("backup: remove the journal", "err", err)
@@ -229,7 +252,7 @@ func (m *Manager) runningLocked() bool { return m.job != nil && m.job.State == J
 func (m *Manager) Blocks(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.runningLocked() && m.blocked[id]
+	return m.runningLocked() && m.blocked[id] || m.journal != nil && id != "" && m.journal.VM == id
 }
 
 // Wait returns when no job is running.
@@ -416,7 +439,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 	if j == nil {
 		return nil
 	}
-	if j.Machine == "" || len(j.Stopped) > 0 {
+	if !isVM(j.Kind) && (j.Machine == "" || len(j.Stopped) > 0) {
 		cs, err := m.o.Docker.Containers(ctx)
 		if err != nil {
 			return err
@@ -429,14 +452,31 @@ func (m *Manager) Recover(ctx context.Context) error {
 			}
 		}
 	}
-	if j.Done {
-		dropAside(j.Aside)
-	} else {
-		restoreAside(j.Aside)
+	if !isVM(j.Kind) {
+		finishAside(*j)
 	}
 	for _, id := range j.Stopped {
 		if err := m.o.Docker.Start(ctx, id); err != nil {
 			slog.Warn("backup recovery: start", "container", id, "err", err)
+		}
+	}
+	m.removeStaging(j.Staging)
+	off := ""
+	if j.VM != "" {
+		err := m.startVM(ctx, j.VM)
+		if ctx.Err() != nil {
+			return ctx.Err() // the next start goes on
+		}
+		if err != nil {
+			slog.Warn("backup recovery: start", "vm", j.VM, "err", err)
+			if !errors.Is(err, engine.ErrStillOn) {
+				off = " “" + j.Name + "” is off and could not be started: " + userMessage(err)
+			}
+		}
+	}
+	if filepath.Base(j.Clone) == cloneFolder {
+		if err := os.RemoveAll(j.Clone); err != nil {
+			slog.Warn("backup recovery: remove the temporary copy", "err", err)
 		}
 	}
 	if strings.HasPrefix(j.Partial, partialPrefix) && filepath.Base(j.Partial) == j.Partial {
@@ -458,14 +498,27 @@ func (m *Manager) Recover(ctx context.Context) error {
 	defer m.mu.Unlock()
 	m.clearJournal()
 	m.journal = nil
-	if !j.Done {
+	if !j.Done || off != "" {
 		msg := "MacHarbor was stopped in the middle, so this did not finish."
-		if j.Before != "" {
+		if j.Done {
+			msg = "MacHarbor was stopped at the end of this."
+		}
+		msg += off
+		if !j.Done && j.Before != "" {
 			msg += beforeHint(j.Before)
 		}
 		m.job = &Job{Action: j.Action, Name: j.Name, State: JobFailed, Error: msg, Notes: []string{}, Seq: 1}
 	}
 	return nil
+}
+
+// finishAside deletes the folders moved aside, or puts them back.
+func finishAside(j journal) {
+	if j.Done {
+		dropAside(j.Aside)
+	} else {
+		restoreAside(j.Aside)
+	}
 }
 
 // RunRecovery calls Recover until it succeeds: OrbStack may start later than

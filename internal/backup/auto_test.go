@@ -314,3 +314,100 @@ func TestAutoTellsARemarkFromAMissedBackup(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 }
+
+func TestAutoBacksUpRunningVMs(t *testing.T) {
+	e := autoEnv(t, 1)
+	e.d.add(spec{name: "app", image: "web:1", running: true})
+	e.tart.add("x", "t", true)
+	e.qemu.add("x", "q", true)
+	e.qemu.add("off", "q", false)
+	for day := 2; day < 4; day++ {
+		e.at(day, 3)
+		e.m.tick(context.Background())
+	}
+	if a := e.auto(); a.Last == nil || a.Last.Done != 3 || len(a.Last.Problems) != 0 {
+		t.Fatalf("%+v", a.Last)
+	}
+	var kinds []string
+	for _, b := range e.m.Status(context.Background()).Backups {
+		kinds = append(kinds, b.Kind)
+	}
+	if !slices.Equal(kinds, []string{KindQEMU, KindTart, KindContainer}) { // newest first
+		t.Errorf("kinds = %v", kinds)
+	}
+}
+
+func TestAutoWaitsForOrbStackThenBacksUpVMs(t *testing.T) {
+	e := autoEnv(t, 7)
+	e.tart.add("web", "t", true)
+	e.d.fail["containers"] = engine.Conflict("OrbStack is not running")
+	for _, minute := range []int{0, 20} {
+		e.at(2, 3)
+		e.now = e.now.Add(time.Duration(minute) * time.Minute)
+		e.m.tick(context.Background())
+		if a := e.auto(); a.Problem != "OrbStack is not running" || a.Last != nil {
+			t.Fatalf("after %d minutes: %+v", minute, a)
+		}
+	}
+	e.now = e.now.Add(11 * time.Minute)
+	e.m.tick(context.Background())
+	a := e.auto()
+	want := []AutoProblem{{Name: "OrbStack", Error: "OrbStack is not running", Outcome: OutcomeMissed}}
+	if a.Problem != "" || a.Last == nil || a.Last.Done != 1 || !slices.Equal(a.Last.Problems, want) {
+		t.Errorf("%+v, last = %+v", a, a.Last)
+	}
+	// The next day it waits again.
+	e.at(3, 3)
+	e.m.tick(context.Background())
+	if a := e.auto(); a.Problem == "" {
+		t.Errorf("%+v", a)
+	}
+}
+
+func TestAutoWithoutVMsStillWaitsForOrbStack(t *testing.T) {
+	e := autoEnv(t, 7)
+	e.tart.add("web", "t", false)
+	e.d.fail["containers"] = engine.Conflict("OrbStack is not running")
+	for hour := 3; hour < 6; hour++ {
+		e.at(2, hour)
+		e.m.tick(context.Background())
+	}
+	if a := e.auto(); a.Problem != "OrbStack is not running" || a.Last != nil {
+		t.Errorf("%+v", a)
+	}
+}
+
+func TestAutoSkipsAnEngineThatIsNotInstalled(t *testing.T) {
+	e := autoEnv(t, 7)
+	e.tart.fail["list"] = errors.New("not installed")
+	e.qemu.add("web", "q", true)
+	e.at(2, 3)
+	e.m.tick(context.Background())
+	if a := e.auto(); a.Last == nil || a.Last.Done != 1 || len(a.Last.Problems) != 0 {
+		t.Errorf("%+v", a.Last)
+	}
+}
+
+func TestAutoReportsAVMThatCannotBeBackedUp(t *testing.T) {
+	e := autoEnv(t, 7)
+	e.tart.add("web", "t", true)
+	e.tart.fail["archive"] = engine.Conflict("started outside MacHarbor")
+	e.at(2, 3)
+	e.m.tick(context.Background())
+	want := []AutoProblem{{Kind: KindTart, Name: "web", Error: "started outside MacHarbor", Outcome: OutcomeMissed}}
+	if a := e.auto(); a.Last == nil || !slices.Equal(a.Last.Problems, want) {
+		t.Errorf("%+v", a.Last)
+	}
+}
+
+func TestAutoWithoutOrbStackInstalled(t *testing.T) {
+	e := autoEnv(t, 7)
+	e.m.o.HasOrbStack = func() bool { return false }
+	e.d.fail["containers"] = errors.New("no socket")
+	e.tart.add("web", "t", true)
+	e.at(2, 3)
+	e.m.tick(context.Background())
+	if a := e.auto(); a.Last == nil || a.Last.Done != 1 || len(a.Last.Problems) != 0 {
+		t.Errorf("%+v", a)
+	}
+}

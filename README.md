@@ -79,13 +79,12 @@ As of December 2026:
 | --- | --- | --- | --- |
 | **Workloads** | Containers, Compose projects, and Linux machines via OrbStack; full VMs via Tart or QEMU | Full Linux and macOS VMs via Tart (QEMU on Linux) | Containers (Apple container engine or OrbStack), Linux VMs, app catalog |
 | **Macs** | Apple Silicon and Intel (any macOS supported by OrbStack) | Apple Silicon (macOS 26+) or Linux on Mac | Apple Silicon (macOS 26+) |
-| **Backups** | Manual or daily backups to a folder or drive, with in-place or copy restore | VM backups to a drive, network share, or Proxmox Backup Server | See its site |
+| **Backups** | Containers and VMs, manual or daily, to a folder or drive, with in-place or copy restore | VM backups to a drive, network share, or Proxmox Backup Server, also offsite | See its site |
 | **License & price** | Free, MIT | Free, AGPL-3.0 | Paid one-time license after trial |
 
 - **Choose MacHarbor** for Docker containers, Compose stacks, and lightweight
   Linux machines in one self-hosted panel, or if you run an Intel Mac.
-- **Choose Proxmacs** if you need backups of full virtual machines today
-  (MacHarbor runs full VMs but does not back them up yet).
+- **Choose Proxmacs** if you need backups to a network share or offsite.
 - **Choose Udon** if you want a curated app catalog, built-in file sharing, or
   an AI assistant.
 
@@ -105,7 +104,7 @@ As of December 2026:
 - **History charts:** CPU, memory, network, and disk history for the Mac (and
   CPU/memory for each app) over the last hour, day, week, month, or year,
   persisted across restarts.
-- **Built-in backups:** back up any container, Compose project, or Linux machine
+- **Built-in backups:** back up any container, Compose project, Linux machine, or virtual machine
   with folder selection and confirmation, or schedule automatic daily backups
   and restore as a copy or in place.
 - **Browser Shell & Console:** interactive terminals in the browser for the Mac

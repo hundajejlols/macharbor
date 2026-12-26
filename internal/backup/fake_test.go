@@ -215,6 +215,9 @@ func (f *fakeDocker) find(id string) *fakeContainer {
 func (f *fakeDocker) Containers(context.Context) ([]dockerapi.Container, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.fail["containers"]; err != nil {
+		return nil, err
+	}
 	var out []dockerapi.Container
 	for _, c := range f.containers {
 		row := dockerapi.Container{ID: c.id, Name: c.name, State: "exited", Labels: map[string]string{}}
@@ -670,16 +673,188 @@ func (m *fakeMachines) Start(_ context.Context, name string) error {
 
 func (m *fakeMachines) Size(context.Context, string) int64 { return 10 }
 
+// fakeVMs is an engine of VMs whose folders are real ones. The modes say how a
+// VM takes the request to shut down: "" at once, "stubborn" not at all, "late"
+// a moment after the caller gave up.
+type fakeVMs struct {
+	engine.Provider // the rest is not used
+	name, root      string
+
+	mu         sync.Mutex
+	running    map[string]bool
+	mode       map[string]string
+	fail       map[string]error
+	log        []string
+	skipped    []string
+	settings   []byte
+	onStart    func()
+	onAsk      func()
+	onList     func(call int) // while it is called, the VMs can be changed
+	lists      int
+	failStarts int
+	copied     bool // of the last PrepareVM
+	got        []byte
+}
+
+func newFakeVMs(name, root string) *fakeVMs {
+	return &fakeVMs{name: name, root: root, running: map[string]bool{}, mode: map[string]string{}, fail: map[string]error{}}
+}
+
+func (v *fakeVMs) id(name string) string  { return v.name + "/vm/" + name }
+func (v *fakeVMs) dir(name string) string { return filepath.Join(v.root, "vms", name) }
+
+func (v *fakeVMs) add(name, disk string, running bool) string {
+	os.MkdirAll(v.dir(name), 0o700)
+	writeFolder(v.dir(name), files{"config.json": name, "disk.img": disk})
+	v.running[name] = running
+	return v.id(name)
+}
+
+func (v *fakeVMs) disk(name string) string {
+	b, _ := os.ReadFile(filepath.Join(v.dir(name), "disk.img"))
+	return string(b)
+}
+
+func (v *fakeVMs) on(name string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.running[name]
+}
+
+func (v *fakeVMs) calls() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return strings.Join(v.log, ", ")
+}
+
+func (v *fakeVMs) step(op, name string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.log = append(v.log, op+" "+name)
+	return v.fail[op]
+}
+
+func (v *fakeVMs) Name() string { return v.name }
+
+func (v *fakeVMs) Status(context.Context) engine.EngineStatus {
+	return engine.EngineStatus{Engine: v.name, Available: v.fail["status"] == nil}
+}
+
+func (v *fakeVMs) List(context.Context) ([]engine.Workload, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.lists++
+	if v.onList != nil {
+		v.onList(v.lists)
+	}
+	if err := v.fail["list"]; err != nil {
+		return nil, err
+	}
+	var out []engine.Workload
+	entries, _ := os.ReadDir(filepath.Join(v.root, "vms"))
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".macharbor-old") {
+			continue
+		}
+		w := engine.Workload{ID: v.id(e.Name()), Name: e.Name(), Kind: engine.KindVM, Engine: v.name, State: engine.StateStopped}
+		if v.running[e.Name()] {
+			w.State = engine.StateRunning
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+func (v *fakeVMs) Start(_ context.Context, id string) error {
+	name := path.Base(id)
+	v.mu.Lock()
+	failing := v.failStarts > 0
+	v.failStarts--
+	v.mu.Unlock()
+	if failing {
+		return errors.New("not yet")
+	}
+	if err := v.step("start", name); err != nil {
+		return err
+	}
+	v.mu.Lock()
+	on := v.running[name]
+	v.running[name] = true
+	v.mu.Unlock()
+	if on {
+		return engine.Conflict("VM is already running")
+	}
+	if v.onStart != nil {
+		v.onStart()
+	}
+	return nil
+}
+
+func (v *fakeVMs) off(name string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.running[name] = false
+}
+
+func (v *fakeVMs) Archive(_ context.Context, id string) (engine.VMArchive, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := v.fail["archive"]; err != nil {
+		return engine.VMArchive{}, err
+	}
+	return engine.VMArchive{Dir: v.dir(path.Base(id)), Files: []string{"config.json", "disk.img"}, Skipped: v.skipped, Settings: v.settings}, nil
+}
+
+func (v *fakeVMs) ShutDown(ctx context.Context, id string, limit time.Duration) error {
+	name := path.Base(id)
+	if err := v.step("shutdown", name); err != nil {
+		return err
+	}
+	if v.onAsk != nil {
+		v.onAsk()
+	}
+	if v.mode[name] == "" {
+		v.off(name)
+		return nil
+	}
+	if v.mode[name] == "late" {
+		time.AfterFunc(limit+30*time.Millisecond, func() { v.off(name) })
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(limit):
+		return engine.ErrStillOn
+	}
+}
+
+func (v *fakeVMs) VMFolders(name string) (string, string, error) {
+	if !idRe.MatchString(name) {
+		return "", "", engine.Invalid("invalid VM name")
+	}
+	return v.dir(name), filepath.Join(v.root, "staging", name), nil
+}
+
+func (v *fakeVMs) PrepareVM(_ context.Context, dir, name string, settings []byte, copied bool) (func() error, []string, error) {
+	if err := v.step("prepare", name); err != nil {
+		return nil, nil, err
+	}
+	v.copied, v.got = copied, settings
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(name), 0o600)
+	return func() error { return v.step("commit", name) }, nil, nil
+}
+
 // env is a manager over the fakes.
 type env struct {
-	t        *testing.T
-	m        *Manager
-	d        *fakeDocker
-	machines *fakeMachines
-	home     string
-	folder   string
-	dataDir  string
-	now      time.Time
+	tart, qemu *fakeVMs
+	t          *testing.T
+	m          *Manager
+	d          *fakeDocker
+	machines   *fakeMachines
+	home       string
+	folder     string
+	dataDir    string
+	now        time.Time
 }
 
 func newEnv(t *testing.T) *env {
@@ -688,6 +863,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, d: newFakeDocker(), machines: newFakeMachines(), home: root,
 		folder: filepath.Join(root, "MacHarbor Backups"), dataDir: filepath.Join(root, "data"),
 		now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	e.tart, e.qemu = newFakeVMs(KindTart, filepath.Join(root, "tart")), newFakeVMs(KindQEMU, filepath.Join(root, "qemu"))
 	if err := os.MkdirAll(e.dataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -700,13 +876,14 @@ func newEnv(t *testing.T) *env {
 // open starts a manager on the same data, as after a restart.
 func (e *env) open() {
 	m, err := New(Options{
-		Docker: e.d, Machines: e.machines, DataDir: e.dataDir, DefaultFolder: e.folder,
+		Docker: e.d, Machines: e.machines, VMs: []engine.VMArchiver{e.tart, e.qemu}, DataDir: e.dataDir, DefaultFolder: e.folder,
 		ComposeDir: filepath.Join(e.dataDir, "compose"), Home: e.home, Version: "test",
 		Now: func() time.Time { e.now = e.now.Add(time.Second); return e.now },
 	})
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	m.shutdownLimit, m.offWait, m.offPoll = 50*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond
 	e.m = m
 }
 

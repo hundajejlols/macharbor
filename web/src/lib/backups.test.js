@@ -1,21 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { autoSummary, backupTarget, canBackUp, defaultInclude, exists, finishedNotice, jobPercent, jobTitle, planBytes, TRIGGER_LABEL, appHistory } from './backups.js';
+import { BACKUP_KIND, isVM, autoSummary, backupTarget, canBackUp, defaultInclude, exists, finishedNotice, jobPercent, jobTitle, planBytes, TRIGGER_LABEL, appHistory } from './backups.js';
 
 describe('backupTarget', () => {
   it('is the object itself', () => {
     expect(backupTarget({ kind: 'container', name: 'n8n', composeProject: '' })).toEqual({ kind: 'container', name: 'n8n' });
     expect(backupTarget({ kind: 'machine', name: 'box' })).toEqual({ kind: 'machine', name: 'box' });
   });
+  it('is a VM of its engine', () =>
+    expect(backupTarget({ kind: 'vm', engine: 'qemu', name: 'x' })).toEqual({ kind: 'qemu', name: 'x' }));
   it('is the whole project for one of its containers', () =>
     expect(backupTarget({ kind: 'container', name: 'shop-web-1', composeProject: 'shop' })).toEqual({ kind: 'compose', name: 'shop' }));
 });
 
 describe('canBackUp', () => {
-  it('covers containers and machines', () => {
+  it('covers containers, machines and VMs', () => {
     expect(canBackUp({ kind: 'container' })).toBe(true);
     expect(canBackUp({ kind: 'machine' })).toBe(true);
-    expect(canBackUp({ kind: 'vm' })).toBe(false);
+    expect(canBackUp({ kind: 'vm' })).toBe(true);
     expect(canBackUp(undefined)).toBe(false);
+  });
+});
+
+describe('kinds of VMs', () => {
+  it('have names', () => expect([BACKUP_KIND.tart, BACKUP_KIND.qemu]).toEqual(['Tart VM', 'QEMU VM']));
+  it('are told from the rest', () => expect(['tart', 'qemu', 'machine', 'container', undefined].map(isVM)).toEqual([true, true, false, false, false]));
+  it('stay apart when the names are the same', () => {
+    const vms = [{ kind: 'vm', engine: 'tart', name: 'x' }];
+    expect(exists({ kind: 'tart', name: 'x' }, vms)).toBe(true);
+    expect(exists({ kind: 'qemu', name: 'x' }, vms)).toBe(false);
+    const list = { backups: [{ kind: 'tart', name: 'x', created: '2026-01-01' }, { kind: 'qemu', name: 'x', created: '2026-01-02' }], auto: {} };
+    expect(appHistory(list, backupTarget(vms[0])).map((e) => e.backup.kind)).toEqual(['tart']);
   });
 });
 

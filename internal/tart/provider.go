@@ -313,6 +313,10 @@ func (p *Provider) Start(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	// Nobody holds the VM: a saved PID belongs to another program by now.
+	if _, running, err := p.ownPID(name); err == nil && !running {
+		p.runner.forgetDead(name)
+	}
 	if p.runner.isRunningOrStarting(name) {
 		return engine.Conflict("VM is already running")
 	}

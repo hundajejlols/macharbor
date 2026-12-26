@@ -42,7 +42,7 @@ func (m *Manager) StartRestore(_ context.Context, id, mode string) error {
 	m.mu.Lock()
 	m.job.Name = man.Name
 	m.mu.Unlock()
-	t.j.Name = man.Name
+	t.j.Kind, t.j.Name = man.Kind, man.Name
 	m.run(t, ctx, func() (string, error) {
 		t.total(man.Bytes)
 		if err := verify(ctx, filepath.Join(t.folder, man.ID), man, t.add); err != nil {
@@ -51,6 +51,9 @@ func (m *Manager) StartRestore(_ context.Context, id, mode string) error {
 		t.total(0)
 		if man.Kind == KindMachine {
 			return t.restoreMachine(ctx, man, mode == ModeReplace)
+		}
+		if isVM(man.Kind) {
+			return t.restoreVM(ctx, man, mode == ModeReplace)
 		}
 		r := &restore{t: t, man: man, dir: filepath.Join(t.folder, man.ID), replace: mode == ModeReplace, images: map[string]string{}}
 		return r.run(ctx)

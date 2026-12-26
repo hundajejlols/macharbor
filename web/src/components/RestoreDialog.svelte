@@ -1,7 +1,7 @@
 <script>
   // Restore as a copy, or in place of the current object after typing its name.
   import { api } from '../lib/api.js';
-  import { BACKUP_KIND, exists } from '../lib/backups.js';
+  import { BACKUP_KIND, exists, isVM } from '../lib/backups.js';
   import { backups, loadBackups } from '../lib/backups.svelte.js';
   import { live } from '../lib/live.svelte.js';
   import BackupJob from './BackupJob.svelte';
@@ -20,6 +20,7 @@
   const job = $derived(backups.list?.job);
   const running = $derived(job?.state === 'running');
   const machine = $derived(backup.kind === 'machine');
+  const vm = $derived(isVM(backup.kind));
   const when = $derived(new Date(backup.created).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }));
 
   $effect(() => () => (backups.attended = false));
@@ -61,6 +62,8 @@
             <strong>As a copy</strong>
             <small>
               {#if machine}A new machine next to the current one. It is not started.
+              {:else if vm}A new virtual machine next to the current one, with its own network address. It is not started. Inside, it is the
+                same system: name, accounts and keys. Change them if both run.
               {:else}New containers and folders next to the current ones. Nothing is started: the copy uses the same ports, so stop the
                 original before you start it.{/if}
             </small>
@@ -72,7 +75,7 @@
             <strong>{current ? 'Replace the current one' : 'Under its own name'}</strong>
             <small>
               {#if current}Everything changed since then goes away. The current state is backed up first, so you can go back.
-              {:else}“{backup.name}” no longer exists; it is created again{machine ? '' : ' with its data in the original places'}.{/if}
+              {:else}“{backup.name}” no longer exists; it is created again{machine || vm ? '' : ' with its data in the original places'}.{/if}
             </small>
           </span>
         </label>
@@ -83,7 +86,7 @@
           <ul>
             {#each backup.skipped as p (p)}<li class="mono">{p}</li>{/each}
           </ul>
-          {mode === 'copy' ? 'The copy uses the current ones, so changes there affect both.' : 'They stay as they are.'}
+          {vm ? 'It is attached again if it is still on this Mac.' : mode === 'copy' ? 'The copy uses the current ones, so changes there affect both.' : 'They stay as they are.'}
         </div>
       {/if}
       {#if replacing}

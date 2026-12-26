@@ -132,6 +132,7 @@
           <AppDetails {app} details={details.value} part="card" />
           <div class="sum-side">
             {#key id}<VMOptions workload={w} />{/key}
+            <AppBackups {app} />
             {#if canConsole(w)}
               {#key id}<ConsoleLoginBox workload={w} />{/key}
             {/if}

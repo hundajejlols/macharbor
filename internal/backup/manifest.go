@@ -1,5 +1,5 @@
-// Package backup copies containers, Compose projects and Linux machines into a
-// folder and brings them back.
+// Package backup copies containers, Compose projects, Linux machines and virtual
+// machines into a folder and brings them back.
 //
 // A backup is a folder of ordinary files (tar.gz and JSON), so it can be read
 // without MacHarbor. Data goes in and out through a "loader": a container that
@@ -25,6 +25,9 @@ const (
 	KindContainer = "container"
 	KindCompose   = "compose"
 	KindMachine   = "machine"
+	// VMs are named after their engine: two engines may have a VM of one name.
+	KindTart = "tart"
+	KindQEMU = "qemu"
 
 	TriggerManual        = "manual"
 	TriggerAuto          = "auto"
@@ -60,6 +63,7 @@ type Manifest struct {
 	Data       []dataEntry         `json:"data,omitempty"`
 	Compose    []composeEntry      `json:"compose,omitempty"`
 	Machine    *machineEntry       `json:"machine,omitempty"`
+	VM         *vmEntry            `json:"vm,omitempty"`
 	Skipped    []string            `json:"skipped,omitempty"` // folders left out
 }
 
@@ -118,6 +122,11 @@ func (m Manifest) files() []File {
 	if m.Machine != nil {
 		out = append(out, m.Machine.File)
 	}
+	if m.VM != nil {
+		for _, f := range m.VM.Files {
+			out = append(out, f.File)
+		}
+	}
 	return out
 }
 
@@ -140,11 +149,16 @@ func (m Manifest) check(id string) error {
 	if m.ID != id || !idRe.MatchString(id) || m.Name == "" {
 		return fmt.Errorf("backup.json does not belong to %q", id)
 	}
-	if m.Kind != KindContainer && m.Kind != KindCompose && m.Kind != KindMachine {
+	if m.Kind != KindContainer && m.Kind != KindCompose && m.Kind != KindMachine && !isVM(m.Kind) {
 		return fmt.Errorf("unknown kind %q", m.Kind)
 	}
 	if m.Kind == KindMachine && m.Machine == nil {
 		return fmt.Errorf("no machine in the backup")
+	}
+	if isVM(m.Kind) {
+		if err := m.VM.check(); err != nil {
+			return err
+		}
 	}
 	for _, f := range m.files() {
 		if !idRe.MatchString(f.Name) || filepath.Base(f.Name) != f.Name {

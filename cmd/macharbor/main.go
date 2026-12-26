@@ -222,7 +222,7 @@ func serveCtx(ctx context.Context, args []string, errw io.Writer, onListen func(
 	reg.SetVMIDs(vmids)
 	vmJobs := vmjob.New(reg)
 	defer vmJobs.Close(8 * time.Second)
-	backups, err := openBackups(cfg, prov)
+	backups, err := openBackups(cfg, prov, reg.VMArchivers())
 	if err != nil {
 		fmt.Fprintln(errw, "Error: backups:", err)
 		return 1
@@ -413,15 +413,21 @@ const (
 	minConsoleIdle     = 30 * time.Second
 )
 
-// openBackups sets up backups through OrbStack's Docker socket.
-func openBackups(cfg config.Config, prov *orbstack.Provider) (*backup.Manager, error) {
+// openBackups sets up backups through OrbStack's Docker socket and the
+// engines of virtual machines.
+func openBackups(cfg config.Config, prov *orbstack.Provider, vms []engine.VMArchiver) (*backup.Manager, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
 	return backup.New(backup.Options{
-		Docker:        dockerapi.New(filepath.Join(home, ".orbstack", "run", "docker.sock")),
-		Machines:      prov.Machines(),
+		Docker:   dockerapi.New(filepath.Join(home, ".orbstack", "run", "docker.sock")),
+		Machines: prov.Machines(),
+		VMs:      vms,
+		HasOrbStack: func() bool {
+			_, err := os.Stat(filepath.Join(home, ".orbstack"))
+			return !errors.Is(err, os.ErrNotExist)
+		},
 		DataDir:       cfg.DataDir,
 		DefaultFolder: filepath.Join(home, "MacHarbor Backups"),
 		ComposeDir:    filepath.Join(cfg.DataDir, "compose"),

@@ -3,7 +3,7 @@
   // then the progress. It goes on when the dialog is closed.
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { BACKUP_KIND, defaultInclude, planBytes } from '../lib/backups.js';
+  import { BACKUP_KIND, defaultInclude, isVM, planBytes } from '../lib/backups.js';
   import { backups, loadBackups } from '../lib/backups.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import BackupJob from './BackupJob.svelte';
@@ -78,7 +78,7 @@
           <legend class="sr-only">What to back up</legend>
           <label class="row">
             <input type="checkbox" checked disabled />
-            <span class="what">{plan.kind === 'machine' ? 'The whole machine' : 'Settings and app data'}</span>
+            <span class="what">{plan.kind === 'machine' ? 'The whole machine' : isVM(plan.kind) ? 'The whole virtual machine' : 'Settings and app data'}</span>
             <span class="num">{plan.appBytes > 0 ? formatBytes(plan.appBytes) : ''}</span>
           </label>
           {#each plan.folders as f (f.path)}
@@ -95,12 +95,14 @@
         {#if list?.available}
           <p class="muted">
             To <span class="mono">{list.folder}</span>, {formatBytes(list.freeBytes)} free.
-            {#if plan.kind !== 'machine'}Up to {total.atLeast ? 'more than ' : ''}{formatBytes(total.bytes)} before compression.{/if}
+            {#if plan.kind !== 'machine' && !isVM(plan.kind)}Up to {total.atLeast ? 'more than ' : ''}{formatBytes(total.bytes)} before compression.{/if}
           </p>
         {/if}
         {#if plan.running}
           <p class="muted">
-            {#if plan.kind === 'machine'}The machine may pause for a moment.{:else}{plan.kind === 'compose' ? 'The project' : 'The container'} stops while
+            {#if plan.kind === 'machine'}The machine may pause for a moment.
+            {:else if isVM(plan.kind)}The VM shuts down, is copied in a moment, and starts again while the copy is compressed.
+            {:else}{plan.kind === 'compose' ? 'The project' : 'The container'} stops while
               its data is copied, and starts again by itself.{/if}
           </p>
         {/if}

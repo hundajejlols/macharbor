@@ -44,7 +44,7 @@ func (m *Manager) startBackup(ctx context.Context, id string, include []string, 
 	m.mu.Lock()
 	m.job.Name = tg.name
 	m.mu.Unlock()
-	t.j.Name = tg.name
+	t.j.Kind, t.j.Name = tg.kind, tg.name
 	t.block(tg.ids()...)
 	return m.run(t, jobCtx, func() (string, error) {
 		man, err := t.backup(jobCtx, tg, backupOptions{include: include, trigger: trigger})
@@ -80,6 +80,10 @@ func (m *Manager) checkBackup(ctx context.Context, t *task, id string, include [
 	need := int64(0)
 	if tg.machine != nil {
 		need = m.o.Machines.Size(ctx, tg.name)
+	} else if tg.vm != nil {
+		if _, need, err = vmBytes(tg.archive); err != nil {
+			return tg, err
+		}
 	} else {
 		sz := m.sizes(ctx, tg)
 		need = sz.app
@@ -158,9 +162,12 @@ func (t *task) backup(ctx context.Context, tg target, o backupOptions) (man Mani
 			}
 		}
 	}()
-	if tg.machine != nil {
+	switch {
+	case tg.machine != nil:
 		err = t.backupMachine(ctx, tg, dir, &man)
-	} else {
+	case tg.vm != nil:
+		err = t.backupVM(ctx, tg, o, dir, &man)
+	default:
 		err = t.backupContainers(ctx, tg, o, dir, &man)
 	}
 	if err != nil {

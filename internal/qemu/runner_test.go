@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 
 // fakeQEMUMain serves QMP on the -qmp socket and writes every request to
 // "requests" in its working directory. Modes: "ok" shuts down on
-// system_powerdown, "stubborn" ignores it, "fail" exits at once.
+// system_powerdown, "stubborn" and "paused" ignore it, "fail" exits at once.
 func fakeQEMUMain(mode string) {
 	if mode == "fail" {
 		fmt.Fprintln(os.Stderr, "qemu: could not set up host forwarding rule")
@@ -67,6 +67,9 @@ func fakeQEMUMain(mode string) {
 			switch req.Execute {
 			case "query-status":
 				ret = `{"status":"running"}`
+				if mode == "paused" {
+					ret = `{"status":"paused"}`
+				}
 			case "query-vnc":
 				_, port, _ := net.SplitHostPort(vnc.Addr().String())
 				ret = `{"enabled":true,"host":"127.0.0.1","service":"` + port + `"}`

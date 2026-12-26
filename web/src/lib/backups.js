@@ -4,11 +4,16 @@
 // project stands for the whole project.
 export function backupTarget(w) {
   if (w.kind === 'container' && w.composeProject) return { kind: 'compose', name: w.composeProject };
-  return { kind: w.kind, name: w.name };
+  // Two engines may have a VM of the same name.
+  return { kind: w.kind === 'vm' ? w.engine : w.kind, name: w.name };
+}
+
+export function isVM(kind) {
+  return kind === 'tart' || kind === 'qemu';
 }
 
 export function canBackUp(w) {
-  return w?.kind === 'container' || w?.kind === 'machine';
+  return w?.kind === 'container' || w?.kind === 'machine' || w?.kind === 'vm';
 }
 
 // exists tells whether the object of a backup is still there.
@@ -19,7 +24,7 @@ export function exists(backup, workloads) {
   });
 }
 
-export const BACKUP_KIND = { container: 'container', compose: 'Compose project', machine: 'Linux machine' };
+export const BACKUP_KIND = { container: 'container', compose: 'Compose project', machine: 'Linux machine', tart: 'Tart VM', qemu: 'QEMU VM' };
 
 export function defaultInclude(plan) {
   return plan.folders.filter((f) => f.selected).map((f) => f.path);

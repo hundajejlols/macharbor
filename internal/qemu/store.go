@@ -93,9 +93,7 @@ func (s *Store) Create(cfg *VMConfig, varsTemplate string) (err error) {
 		}
 	}()
 	if cfg.MACAddr == "" {
-		var b [3]byte
-		_, _ = rand.Read(b[:])
-		cfg.MACAddr = fmt.Sprintf("52:54:00:%02x:%02x:%02x", b[0], b[1], b[2])
+		cfg.MACAddr = newMAC()
 	}
 	vars, err := os.ReadFile(varsTemplate)
 	if err != nil {
@@ -105,6 +103,12 @@ func (s *Store) Create(cfg *VMConfig, varsTemplate string) (err error) {
 		return err
 	}
 	return s.Save(*cfg)
+}
+
+func newMAC() string {
+	var b [3]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("52:54:00:%02x:%02x:%02x", b[0], b[1], b[2])
 }
 
 // Save replaces the saved configuration of an existing VM.

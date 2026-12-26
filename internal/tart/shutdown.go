@@ -37,12 +37,8 @@ func (p *Provider) ShutDown(ctx context.Context, id string, limit time.Duration)
 	if pid == 0 {
 		return engine.Conflict("This VM was started outside MacHarbor. Shut it down there.")
 	}
-	// Older versions do not know the signal and would end at once.
-	if v, err := p.cli.Version(ctx); err != nil || !canAskGuest(v) {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return engine.Conflict("Update Tart to 2.12.0 or newer: this version can only cut the power.")
+	if err := p.checkVersion(ctx); err != nil {
+		return err
 	}
 	if !p.askAgent(ctx, name) {
 		if err := syscall.Kill(pid, syscall.SIGUSR2); err != nil && err != syscall.ESRCH {
@@ -61,6 +57,19 @@ func (p *Provider) ShutDown(ctx context.Context, id string, limit time.Duration)
 		}
 	}
 	p.markStopped(name)
+	return nil
+}
+
+// checkVersion refuses a Tart that cannot ask a guest to shut down: it does not
+// know the signal and would end at once.
+func (p *Provider) checkVersion(ctx context.Context) error {
+	v, err := p.cli.Version(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil || !canAskGuest(v) {
+		return engine.Conflict("Update Tart to 2.12.0 or newer: this version can only cut the power.")
+	}
 	return nil
 }
 

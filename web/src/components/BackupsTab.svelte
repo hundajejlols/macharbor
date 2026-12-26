@@ -2,7 +2,7 @@
   // The Backups tab: the folder, the running or last job, and the backups.
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { BACKUP_KIND, TRIGGER_LABEL } from '../lib/backups.js';
+  import { BACKUP_KIND, isVM, TRIGGER_LABEL } from '../lib/backups.js';
   import { backups, loadBackups, setBackupFolder } from '../lib/backups.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { notify } from '../lib/notices.svelte.js';
@@ -141,7 +141,7 @@
                 <td class="name">
                   <strong>{b.name}</strong>
                   {#if TRIGGER_LABEL[b.trigger]}<small>{TRIGGER_LABEL[b.trigger]}</small>{/if}
-                  {#if b.skipped.length}<small title={b.skipped.join('\n')}>without {b.skipped.length === 1 ? 'one folder' : `${b.skipped.length} folders`}</small>{/if}
+                  {#if b.skipped.length}<small title={b.skipped.join('\n')}>without {isVM(b.kind) ? 'the installer disc' : b.skipped.length === 1 ? 'one folder' : `${b.skipped.length} folders`}</small>{/if}
                 </td>
                 <td class="muted nowrap">{BACKUP_KIND[b.kind] || b.kind}</td>
                 <td class="num nowrap">{date(b.created)}</td>

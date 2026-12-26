@@ -1,7 +1,7 @@
 # Backups & restore
 
-MacHarbor backs up containers, Compose projects, and Linux machines together
-with their data into a folder on your Mac or an external drive.
+MacHarbor backs up containers, Compose projects, Linux machines, and virtual
+machines (Tart and QEMU) together with their data into a folder on your Mac or an external drive.
 
 ## Manual backups
 
@@ -15,6 +15,9 @@ belongs to a Compose project, the entire project is backed up together.
   remembered for future backups. Linux machines are always copied whole.
 - **Brief stop during backup:** containers stop while being copied so their data
   stays consistent, then start again automatically.
+- **Virtual machines** are copied whole: disk and settings. The VM shuts down,
+  its files are cloned in a moment, and it starts again while the copy is
+  compressed. See [Virtual machines](#virtual-machines).
 - **Destination folder:** defaults to `~/MacHarbor Backups`. Use **Change** on
   the **Backups** tab of the overview to point it at an external drive; a backup
   on the same disk protects against mistakes, not disk failure.
@@ -32,7 +35,8 @@ the overview lists every backup with **Restore** and **Delete**.
 ## Automatic daily backups
 
 On the **Backups** tab (off by default), you can schedule a daily backup of all
-running containers, Compose projects, and Linux machines at a chosen time:
+running containers, Compose projects, Linux machines, and virtual machines at a
+chosen time. Virtual machines restart for it, so pick a quiet hour:
 
 - Keeps the last **7** automatic backups per object by default (configurable).
 - Catches up a missed run automatically when the Mac wakes from sleep.
@@ -40,6 +44,27 @@ running containers, Compose projects, and Linux machines at a chosen time:
   leaving less than **5 GB** of free disk space.
 - Reports any failures from the last run on the **Backups** tab and in a banner
   at the top of the overview.
+
+## Virtual machines
+
+- **The guest must shut down by itself.** MacHarbor asks it and never cuts the
+  power for a backup. If it is still on after 3 minutes, the backup fails, the VM
+  stays on, and the panel says so. A VM that was running is started again also
+  after an error, a cancel, or a restart of MacHarbor.
+- **Tart** has to be version 2.12.0 or newer. A macOS guest needs the Tart Guest
+  Agent and `sudo` without a password, as in the Cirrus Labs images; otherwise it
+  only asks on its screen whether to shut down. Backups of macOS guests have not
+  been tested yet.
+- **Not possible:** a Tart VM that runs but was started outside MacHarbor (shut it
+  down first), a paused or suspended VM, and a Tart VM with a layered disk.
+- **Installer discs** (ISO files) are not in the backup. A restored VM gets its
+  disc back if the file is still in MacHarbor.
+- **A copy** gets its own network address and does not start with the Mac. Inside
+  it is the same system, with the same name, accounts, and keys.
+- **Replace** keeps the VM off until its current state is backed up and the old one
+  is in place.
+- **By hand:** every file is a `.gz` that `gunzip` unpacks into the original file of
+  the VM.
 
 ## What to know before relying on backups
 

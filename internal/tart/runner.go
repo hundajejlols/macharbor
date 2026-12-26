@@ -78,6 +78,15 @@ func (r *detachedRunner) isRunningOrStarting(name string) bool {
 	return false
 }
 
+// forgetDead drops the run state of a VM that does not run.
+func (r *detachedRunner) forgetDead(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.starting[name] {
+		_ = r.removeState(name)
+	}
+}
+
 func (r *detachedRunner) statePath(name string) (string, error) {
 	if err := validateName(name); err != nil {
 		return "", err

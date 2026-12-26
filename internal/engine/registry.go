@@ -147,6 +147,17 @@ func (r *Registry) Projects() (Projects, bool) {
 	return nil, false
 }
 
+// VMArchivers returns the engines whose virtual machines can be backed up.
+func (r *Registry) VMArchivers() []VMArchiver {
+	var out []VMArchiver
+	for _, p := range r.providers {
+		if a, ok := p.(VMArchiver); ok {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // VMCreators returns all registered providers that can create VMs (never nil).
 func (r *Registry) VMCreators() []VMCreator {
 	out := []VMCreator{}

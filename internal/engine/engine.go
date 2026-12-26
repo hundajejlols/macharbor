@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"slices"
 	"time"
 )
 
@@ -266,4 +268,46 @@ type AutoStarter interface {
 	SetAutoStart(ctx context.Context, id string, on bool) error
 	// AutoStart starts the chosen VMs; one that fails is logged and skipped.
 	AutoStart(ctx context.Context)
+}
+
+// VMArchive is what makes up a virtual machine on disk.
+type VMArchive struct {
+	Dir      string   // its folder
+	Files    []string // names in Dir, all of them needed
+	Settings []byte   // MacHarbor's own settings kept elsewhere, as JSON; may be nil
+	Skipped  []string // paths the VM uses that are not part of it
+}
+
+// VMArchiver is implemented by engines whose virtual machines can be backed up.
+type VMArchiver interface {
+	Provider
+	// Archive describes a VM; a conflict says why it cannot be backed up now.
+	Archive(ctx context.Context, id string) (VMArchive, error)
+	// ShutDown asks the guest to shut down and waits until the VM is off. It
+	// never forces: after limit it returns ErrStillOn. A conflict means that the
+	// guest was not asked.
+	ShutDown(ctx context.Context, id string, limit time.Duration) error
+	// VMFolders returns where a VM lives and where one is prepared: on the same
+	// volume, and listed by nothing. It refuses names that are not valid.
+	VMFolders(name string) (live, staging string, err error)
+	// PrepareVM checks the files in dir and turns them into the VM name. A copy
+	// gets an identity of its own. commit must run once dir is in its place.
+	PrepareVM(ctx context.Context, dir, name string, settings []byte, copied bool) (commit func() error, notes []string, err error)
+}
+
+// CheckVMFiles refuses a folder from a backup that does not hold exactly the
+// files want.
+func CheckVMFiles(dir string, want []string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	ok := len(entries) == len(want)
+	for _, e := range entries {
+		ok = ok && e.Type().IsRegular() && slices.Contains(want, e.Name())
+	}
+	if !ok {
+		return Conflict("The backup is damaged: it does not have the files of a VM.")
+	}
+	return nil
 }

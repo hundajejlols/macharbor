@@ -6,6 +6,11 @@ things.
 
 ## [Unreleased]
 
+- **Backups of virtual machines:** **Back up now** at every Tart and QEMU virtual
+  machine copies its disk and settings. It shuts down, is cloned in a moment, and
+  starts again while the copy is compressed. Restore it as a copy or in place of
+  the current one. The daily backup includes running virtual machines, so they
+  restart at that time.
 - **Stop** and **Restart** shut a Tart virtual machine down properly; before, they
   cut its power. Needs Tart 2.12.0 or newer.
 

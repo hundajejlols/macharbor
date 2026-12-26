@@ -206,6 +206,34 @@ func (r *Runner) Stop(ctx context.Context, name string) error {
 	return r.stop(ctx, name, r.stopGrace)
 }
 
+// ShutDown asks the guest to shut down and waits until it has. It never forces:
+// after limit it returns ErrStillOn, and the guest may still do so later.
+func (r *Runner) ShutDown(ctx context.Context, name string, limit time.Duration) error {
+	release, err := r.claim(name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	st, err := r.store.loadRun(name)
+	if errors.Is(err, engine.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.owns(st.PID, name) {
+		r.send(ctx, name, (*QMPClient).SystemPowerdown)
+		if !r.waitGone(ctx, st.PID, name, limit) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return engine.ErrStillOn
+		}
+	}
+	r.store.removeRun(name)
+	return nil
+}
+
 // Kill ends a VM at once, like pulling the plug.
 func (r *Runner) Kill(ctx context.Context, name string) error {
 	release, err := r.claim(name)
@@ -288,24 +316,16 @@ func (r *Runner) stop(ctx context.Context, name string, grace time.Duration) err
 		r.store.removeRun(name)
 		return nil
 	}
-	send := func(cmd func(*QMPClient, context.Context) error) {
-		cctx, cancel := context.WithTimeout(ctx, forceTimeout)
-		defer cancel()
-		if c, err := r.dial(cctx, name); err == nil {
-			_ = cmd(c, cctx) // QEMU may exit before it replies
-			_ = c.Close()
-		}
-	}
 	gone := false
 	if grace > 0 {
-		send((*QMPClient).SystemPowerdown)
+		r.send(ctx, name, (*QMPClient).SystemPowerdown)
 		gone = r.waitGone(ctx, st.PID, name, grace)
 	}
 	if err := ctx.Err(); err != nil && !gone {
 		return err
 	}
 	if !gone {
-		send((*QMPClient).Quit)
+		r.send(ctx, name, (*QMPClient).Quit)
 		gone = r.waitGone(ctx, st.PID, name, forceTimeout)
 	}
 	if !gone && r.owns(st.PID, name) {
@@ -317,6 +337,16 @@ func (r *Runner) stop(ctx context.Context, name string, grace time.Duration) err
 	}
 	r.store.removeRun(name)
 	return nil
+}
+
+// send runs a command of a VM that is about to end.
+func (r *Runner) send(ctx context.Context, name string, cmd func(*QMPClient, context.Context) error) {
+	ctx, cancel := context.WithTimeout(ctx, forceTimeout)
+	defer cancel()
+	if c, err := r.dial(ctx, name); err == nil {
+		_ = cmd(c, ctx) // QEMU may exit before it replies
+		_ = c.Close()
+	}
 }
 
 func (r *Runner) waitGone(ctx context.Context, pid int, name string, limit time.Duration) bool {

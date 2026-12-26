@@ -440,15 +440,8 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 	if err != nil {
 		return "", engine.Invalid("choose an uploaded file")
 	}
-	switch {
-	case !nameRe.MatchString(cfg.Name):
-		return "", engine.Invalid("invalid VM name (" + nameRule + ")")
-	case cfg.CPU < 1 || cfg.CPU > 64:
-		return "", engine.Invalid("CPU must be between 1 and 64")
-	case cfg.MemoryMB < 512 || cfg.MemoryMB > 524288:
-		return "", engine.Invalid("memory must be between 512 MB and 524288 MB")
-	case cfg.DiskGB < 1 || cfg.DiskGB > 4096:
-		return "", engine.Invalid("disk size must be between 1 GB and 4096 GB")
+	if err := cfg.validate(); err != nil {
+		return "", err
 	}
 	switch cfg.Network {
 	case "":
@@ -502,35 +495,34 @@ func (p *Provider) CreateVM(ctx context.Context, spec engine.VMSpec, onProgress 
 	return id, nil
 }
 
+// validate checks the name and the sizes.
+func (c VMConfig) validate() error {
+	switch {
+	case !nameRe.MatchString(c.Name):
+		return engine.Invalid("invalid VM name (" + nameRule + ")")
+	case c.CPU < 1 || c.CPU > 64:
+		return engine.Invalid("CPU must be between 1 and 64")
+	case c.MemoryMB < 512 || c.MemoryMB > 524288:
+		return engine.Invalid("memory must be between 512 MB and 524288 MB")
+	case c.DiskGB < 1 || c.DiskGB > 4096:
+		return engine.Invalid("disk size must be between 1 GB and 4096 GB")
+	}
+	return nil
+}
+
 // importImage copies a disk image from the library into a new disk.
 func importImage(ctx context.Context, env Env, image, disk string, diskGB int) error {
 	format := "raw"
 	if strings.HasSuffix(image, ".qcow2") {
 		format = "qcow2"
 	}
-	var out bytes.Buffer
-	if err := runTool(ctx, &out, env.QEMUImgBin, "info", "--output=json", "-f", format, image); err != nil {
-		return engine.Invalid("the disk image is not readable: " + err.Error())
-	}
-	var info struct {
-		VirtualSize int64  `json:"virtual-size"`
-		Backing     string `json:"backing-filename"`
-		Specific    struct {
-			Data struct {
-				File string `json:"data-file"`
-			} `json:"data"`
-		} `json:"format-specific"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &info); err != nil {
-		return fmt.Errorf("read the disk image: %w", err)
-	}
-	// Such an image could pull any file of the Mac into the VM.
-	if info.Backing != "" || info.Specific.Data.File != "" {
-		return engine.Invalid("the disk image depends on another file")
+	virtual, err := checkImage(ctx, env, image, format)
+	if err != nil {
+		return err
 	}
 	size := int64(diskGB) << 30
-	if info.VirtualSize > size {
-		return engine.Invalid(fmt.Sprintf("the disk must have at least %d GB for this image", (info.VirtualSize+1<<30-1)>>30))
+	if virtual > size {
+		return engine.Invalid(fmt.Sprintf("the disk must have at least %d GB for this image", (virtual+1<<30-1)>>30))
 	}
 	fi, err := os.Stat(image)
 	if err != nil {
@@ -547,4 +539,30 @@ func importImage(ctx context.Context, env Env, image, disk string, diskGB int) e
 		return fmt.Errorf("resize the disk: %w", err)
 	}
 	return os.Rename(tmp, disk)
+}
+
+// checkImage returns the size of the disk in an image, and refuses an image
+// that uses other files.
+func checkImage(ctx context.Context, env Env, image, format string) (int64, error) {
+	var out bytes.Buffer
+	if err := runTool(ctx, &out, env.QEMUImgBin, "info", "--output=json", "-f", format, image); err != nil {
+		return 0, engine.Invalid("the disk image is not readable: " + err.Error())
+	}
+	var info struct {
+		VirtualSize int64  `json:"virtual-size"`
+		Backing     string `json:"backing-filename"`
+		Specific    struct {
+			Data struct {
+				File string `json:"data-file"`
+			} `json:"data"`
+		} `json:"format-specific"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &info); err != nil {
+		return 0, fmt.Errorf("read the disk image: %w", err)
+	}
+	// Such an image could pull any file of the Mac into the VM.
+	if info.Backing != "" || info.Specific.Data.File != "" {
+		return 0, engine.Invalid("the disk image depends on another file")
+	}
+	return info.VirtualSize, nil
 }

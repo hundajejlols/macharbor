@@ -98,6 +98,8 @@ type target struct {
 	containers []container // in start order
 	sources    []source
 	machine    *engine.Workload
+	vm         *engine.Workload
+	archive    engine.VMArchive // of vm
 }
 
 func (t target) key() string { return t.kind + "/" + t.name }
@@ -106,12 +108,18 @@ func (t target) running() bool {
 	if t.machine != nil {
 		return t.machine.State == engine.StateRunning
 	}
+	if t.vm != nil {
+		return t.vm.State == engine.StateRunning
+	}
 	return slices.ContainsFunc(t.containers, func(c container) bool { return c.State.Running })
 }
 
 func (t target) ids() []string {
 	if t.machine != nil {
 		return []string{t.machine.ID}
+	}
+	if t.vm != nil {
+		return []string{t.vm.ID}
 	}
 	var out []string
 	for _, c := range t.containers {
@@ -130,6 +138,9 @@ const (
 func (m *Manager) resolve(ctx context.Context, id string) (target, error) {
 	if name, ok := strings.CutPrefix(id, machinePrefix); ok {
 		return m.resolveMachine(ctx, name)
+	}
+	if m.archiver(id) != nil {
+		return m.resolveVM(ctx, id)
 	}
 	native, ok := strings.CutPrefix(id, containerPrefix)
 	if !ok || native == "" || strings.ContainsAny(native, "/?#") {
@@ -307,12 +318,16 @@ func systemPath(p string) bool {
 func (m *Manager) Plan(ctx context.Context, id string) (Plan, error) {
 	t, err := m.resolve(ctx, id)
 	if err != nil {
-		return Plan{}, err
+		return Plan{Kind: t.kind, Name: t.name}, err
 	}
 	p := Plan{Kind: t.kind, Name: t.name, Running: t.running(), Containers: []string{}, Folders: []PlanFolder{}}
 	if t.machine != nil {
 		p.AppBytes = m.o.Machines.Size(ctx, t.name)
 		return p, nil
+	}
+	if t.vm != nil {
+		p.AppBytes, _, err = vmBytes(t.archive)
+		return p, err
 	}
 	for _, c := range t.containers {
 		p.Containers = append(p.Containers, c.name())

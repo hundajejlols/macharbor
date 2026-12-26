@@ -30,6 +30,9 @@ var defaultAuto = Auto{Time: "03:00", Keep: 7}
 // fill the Mac's disk while nobody looks.
 var autoReserve int64 = 5 << 30
 
+// engineWait is how long a run waits for OrbStack when there are VMs to back up.
+const engineWait = 30 * time.Minute
+
 // AutoRun is how a daily run went.
 type AutoRun struct {
 	Started  time.Time     `json:"started"`
@@ -143,6 +146,11 @@ func (m *Manager) tick(ctx context.Context) {
 		return
 	}
 	ids, err := m.runningObjects(ctx)
+	vms := m.runningVMs(ctx)
+	missing := err
+	if err != nil && len(vms) > 0 && m.waitedForEngine(now) {
+		err = nil
+	}
 	if err == nil {
 		_, err = m.folder()
 	}
@@ -159,16 +167,20 @@ func (m *Manager) tick(ctx context.Context) {
 		m.mu.Unlock()
 		return
 	}
-	m.autoProblem, m.autoRunning = "", true
+	m.autoProblem, m.autoRunning, m.waitSince = "", true, time.Time{}
 	m.settings.AutoSince = now
 	m.mu.Unlock()
 	run := AutoRun{Started: now, Problems: []AutoProblem{}}
+	if missing != nil {
+		run.Problems = append(run.Problems, AutoProblem{Name: "OrbStack", Error: userMessage(missing), Outcome: OutcomeMissed})
+	}
 	m.saveRun(run)
 	defer func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.autoRunning = false
 	}()
+	ids = append(ids, vms...)
 	slog.Info("daily backup started", "objects", len(ids))
 	for _, id := range ids {
 		kind, job, ok := m.autoBackup(ctx, id, a.Keep)
@@ -215,6 +227,9 @@ func (m *Manager) saveRun(r AutoRun) {
 // runningObjects lists one workload ID for each running container, Compose
 // project and machine. What does not run does not change.
 func (m *Manager) runningObjects(ctx context.Context) ([]string, error) {
+	if m.o.HasOrbStack != nil && !m.o.HasOrbStack() {
+		return nil, nil
+	}
 	rows, err := m.o.Docker.Containers(ctx)
 	if err != nil {
 		return nil, err
@@ -241,6 +256,36 @@ func (m *Manager) runningObjects(ctx context.Context) ([]string, error) {
 		}
 	}
 	return ids, nil
+}
+
+// runningVMs lists the workload IDs of running VMs. An engine that does not
+// answer is not installed, or has none.
+func (m *Manager) runningVMs(ctx context.Context) []string {
+	var ids []string
+	for _, a := range m.o.VMs {
+		list, err := a.List(ctx)
+		if err != nil {
+			slog.Debug("daily backup: list VMs", "engine", a.Name(), "err", err)
+			continue
+		}
+		for _, w := range list {
+			if w.State == engine.StateRunning {
+				ids = append(ids, w.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// waitedForEngine reports whether a due run waited long enough for OrbStack,
+// which may still be starting, to go on with the VMs alone.
+func (m *Manager) waitedForEngine(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.waitSince.IsZero() {
+		m.waitSince = now
+	}
+	return now.Sub(m.waitSince) >= engineWait
 }
 
 // autoBackup backs up one object and waits for the end. ok is false when there
