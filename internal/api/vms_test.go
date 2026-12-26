@@ -297,34 +297,14 @@ func TestRemoveVMForgetsConsoleLoginAndVMID(t *testing.T) {
 		o.ConsoleLogins = logins
 	})
 
-	// Set console login for the VM via HTTP API.
-	putBody := `{"user":"vmuser","password":"vm-secret-password","panelPassword":"` + testPass + `"}`
-	rec := srv.do("PUT", "/api/workloads/"+vmID+"/console-login", putBody)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT console-login status = %d %s", rec.Code, rec.Body.String())
-	}
-
-	// Verify GET console-login returns the VM login metadata.
-	rec = srv.do("GET", "/api/workloads/"+vmID+"/console-login", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET console-login status = %d %s", rec.Code, rec.Body.String())
-	}
-	var gotLogin map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &gotLogin); err != nil {
-		t.Fatalf("unmarshal console-login: %v", err)
-	}
-	if gotLogin["set"] != true || gotLogin["user"] != "vmuser" || gotLogin["mode"] != "console" || gotLogin["source"] != "vm" {
-		t.Fatalf("GET console-login = %+v", gotLogin)
-	}
-
-	// Verify consolelogin.VMKey is present before delete.
+	// A console login saved by an older version.
 	clKey := consolelogin.VMKey("mhbtest-ubuntu")
-	if _, ok := logins.Get(clKey); !ok {
-		t.Fatalf("expected console login key %q to be set", clKey)
+	if err := logins.SetHashed(clKey, "vmuser", "vm-secret-password"); err != nil {
+		t.Fatal(err)
 	}
 
 	// Delete the VM workload.
-	rec = srv.do("DELETE", "/api/workloads/"+vmID, "")
+	rec := srv.do("DELETE", "/api/workloads/"+vmID, "")
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE workload status = %d %s", rec.Code, rec.Body.String())
 	}
@@ -338,7 +318,9 @@ func TestRemoveVMForgetsConsoleLoginAndVMID(t *testing.T) {
 	}
 }
 
-func TestVMConsoleLoginDeleteAndPlan(t *testing.T) {
+// The console of a VM asks for the VM's own login, so the panel has none to
+// set, and one saved by an older version no longer counts.
+func TestVMConsoleUsesItsOwnLogin(t *testing.T) {
 	vmID := "tart/vm/mhbtest-box"
 	wl := engine.Workload{
 		ID:     vmID,
@@ -350,41 +332,28 @@ func TestVMConsoleLoginDeleteAndPlan(t *testing.T) {
 	prov := &fakeVMProvider{ws: []engine.Workload{wl}}
 	logins := consolelogin.NewMemory()
 	logins.SetCost(bcrypt.MinCost)
-
-	reg := engine.NewRegistry(prov)
-	srv := newTestServerOpts(t, reg, func(o *Options) {
-		o.ConsoleLogins = logins
-	})
-
-	putBody := `{"user":"vmuser","password":"vm-secret-password","panelPassword":"` + testPass + `"}`
-	if rec := srv.do("PUT", "/api/workloads/"+vmID+"/console-login", putBody); rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT console-login status = %d %s", rec.Code, rec.Body.String())
+	if err := logins.SetHashed(consolelogin.VMKey(wl.Name), "old", "old-secret-password"); err != nil {
+		t.Fatal(err)
 	}
+	reg := engine.NewRegistry(prov)
+	srv := newTestServerOpts(t, reg, func(o *Options) { o.ConsoleLogins = logins })
 
-	// Verify planLogin uses stored VM console credentials.
 	s := &server{reg: reg, opts: Options{Auth: srv.store, ConsoleLogins: logins}}
 	var spec engine.ConsoleSpec
-	plan := s.planLogin(context.Background(), prov, wl, &spec)
-	if plan.method != loginConsole {
-		t.Fatalf("planLogin method = %q, want %q", plan.method, loginConsole)
-	}
-	if !plan.check("vmuser", "vm-secret-password") || plan.check("vmuser", "wrong-password") {
-		t.Fatal("planLogin check did not validate VM console credentials")
+	if plan := s.planLogin(context.Background(), prov, wl, &spec); plan.method != loginVM || plan.check != nil {
+		t.Fatalf("planLogin = %q, own prompt %v; want %q without a prompt", plan.method, plan.check != nil, loginVM)
 	}
 
-	// Remove console login via DELETE endpoint.
-	delBody := `{"panelPassword":"` + testPass + `"}`
-	if rec := srv.do("DELETE", "/api/workloads/"+vmID+"/console-login", delBody); rec.Code != http.StatusNoContent {
-		t.Fatalf("DELETE console-login status = %d %s", rec.Code, rec.Body.String())
-	}
 	rec := srv.do("GET", "/api/workloads/"+vmID+"/console-login", "")
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"set":false}` {
-		t.Fatalf("after delete GET console-login = %d %s", rec.Code, rec.Body.String())
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != `{"mode":"vm","set":true,"source":"vm"}` {
+		t.Fatalf("GET console-login = %d %s", rec.Code, got)
 	}
-
-	// After deletion, planLogin falls back to panel auth.
-	plan = s.planLogin(context.Background(), prov, wl, &spec)
-	if plan.method != loginPanel {
-		t.Fatalf("planLogin after delete = %q, want %q", plan.method, loginPanel)
+	put := `{"user":"vmuser","password":"vm-secret-password","panelPassword":"` + testPass + `"}`
+	if rec := srv.do("PUT", "/api/workloads/"+vmID+"/console-login", put); rec.Code < 400 {
+		t.Fatalf("PUT console-login = %d, want refused", rec.Code)
+	}
+	del := `{"panelPassword":"` + testPass + `"}`
+	if rec := srv.do("DELETE", "/api/workloads/"+vmID+"/console-login", del); rec.Code < 400 {
+		t.Fatalf("DELETE console-login = %d, want refused", rec.Code)
 	}
 }

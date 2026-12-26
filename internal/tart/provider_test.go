@@ -171,13 +171,13 @@ func TestProviderListResolvesAndCachesExternalVMOS(t *testing.T) {
 	if len(ws) != 1 || ws[0].OS != "darwin" {
 		t.Fatalf("ws = %+v, want 1 VM with OS=darwin", ws)
 	}
-	// Console should now know this external VM is macOS and use /bin/zsh.
+	// Console should now know this external VM is macOS and use its login.
 	spec, err := p.Console("tart/vm/mhbtest-ext")
 	if err != nil {
 		t.Fatalf("Console: %v", err)
 	}
-	if spec.Argv[len(spec.Argv)-1] != "/bin/zsh" {
-		t.Errorf("Console shell = %q, want /bin/zsh", spec.Argv[len(spec.Argv)-1])
+	if spec.Argv[len(spec.Argv)-1] != "/usr/bin/login" {
+		t.Errorf("Console command = %q, want /usr/bin/login", spec.Argv[len(spec.Argv)-1])
 	}
 	// Second List should reuse cached OS without calling tart get again.
 	if _, err := p.List(context.Background()); err != nil {
@@ -496,25 +496,22 @@ func TestProviderConsoleAndEnterSpec(t *testing.T) {
 		t.Fatalf("save linux meta: %v", err)
 	}
 
-	// Linux VM -> /bin/sh
-	for _, fn := range []func(string) (engine.ConsoleSpec, error){p.Console, p.EnterSpec} {
-		spec, err := fn("tart/vm/mhbtest-ubuntu")
+	// The console in the browser starts the login of the VM, "mhb enter" a shell.
+	for _, tc := range []struct {
+		name  string
+		open  func(string) (engine.ConsoleSpec, error)
+		start []string
+	}{
+		{"mhbtest-ubuntu", p.Console, []string{"/bin/sh", "-c", linuxLogin}},
+		{"mhbtest-macos", p.Console, []string{"/usr/bin/login"}},
+		{"mhbtest-ubuntu", p.EnterSpec, []string{"/bin/sh"}},
+		{"mhbtest-macos", p.EnterSpec, []string{"/bin/zsh"}},
+	} {
+		spec, err := tc.open("tart/vm/" + tc.name)
 		if err != nil {
-			t.Fatalf("linux console: %v", err)
+			t.Fatalf("%s: %v", tc.name, err)
 		}
-		want := []string{"/x/tart", "exec", "-it", "mhbtest-ubuntu", "/bin/sh"}
-		if !reflect.DeepEqual(spec.Argv, want) {
-			t.Errorf("Argv = %q, want %q", spec.Argv, want)
-		}
-	}
-
-	// macOS VM -> /bin/zsh
-	for _, fn := range []func(string) (engine.ConsoleSpec, error){p.Console, p.EnterSpec} {
-		spec, err := fn("tart/vm/mhbtest-macos")
-		if err != nil {
-			t.Fatalf("macos console: %v", err)
-		}
-		want := []string{"/x/tart", "exec", "-it", "mhbtest-macos", "/bin/zsh"}
+		want := append([]string{"/x/tart", "exec", "-it", tc.name}, tc.start...)
 		if !reflect.DeepEqual(spec.Argv, want) {
 			t.Errorf("Argv = %q, want %q", spec.Argv, want)
 		}
@@ -628,5 +625,39 @@ func TestProviderDetailsStopRemove(t *testing.T) {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
 			t.Errorf("%s should be removed on Remove", gone)
 		}
+	}
+}
+
+// linuxLogin must never end in a shell without a password.
+func TestLinuxLoginScript(t *testing.T) {
+	for _, tc := range []struct {
+		name, uid string
+		tools     []string
+		want      string
+	}{
+		{"user with sudo", "1000", []string{"sudo", "setsid", "login"}, "sudo -n setsid -c -w login\n"},
+		{"user without sudo", "1000", []string{"setsid", "login", "su"}, "su -l guest\n"},
+		{"root", "0", []string{"setsid", "login", "su"}, "setsid -c -w login\n"},
+		{"root without setsid", "0", []string{"login", "su"}, "This virtual machine has no login program for the console. Use Display instead.\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tool := func(name, body string) {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tool("id", `[ "$1" = -u ] && echo `+tc.uid+` || echo guest`)
+			for _, name := range tc.tools {
+				// "sudo -n true" and "setsid -w true" only ask what works.
+				tool(name, `for a; do :; done; [ "$a" = true ] || echo `+name+` "$@"`)
+			}
+			cmd := exec.Command("/bin/sh", "-c", linuxLogin)
+			cmd.Env = []string{"PATH=" + dir}
+			out, _ := cmd.CombinedOutput()
+			if string(out) != tc.want {
+				t.Errorf("ran %q, want %q", out, tc.want)
+			}
+		})
 	}
 }

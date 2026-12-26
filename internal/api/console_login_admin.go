@@ -57,23 +57,18 @@ func (s *server) lookupConsoleLogin(wl engine.Workload) (e consolelogin.Entry, s
 		if e, ok = logins.Get(consolelogin.MachineKey(wl.Name)); ok {
 			return e, "machine", "", e.Mode == consolelogin.ModeLinux
 		}
-	case engine.KindVM:
-		if e, ok = logins.Get(consolelogin.VMKey(wl.Name)); ok {
-			return e, "vm", "", e.Hash != ""
-		}
 	}
 	return consolelogin.Entry{}, "", "", false
 }
 
-// ownConsoleKey is the store key set and removed through the API.
+// ownConsoleKey is the store key set and removed through the API. A VM has
+// none: its console asks for the login of the VM itself.
 func ownConsoleKey(wl engine.Workload) (string, bool) {
 	switch wl.Kind {
 	case engine.KindContainer:
 		return consolelogin.ContainerKey(wl.Name), true
 	case engine.KindMachine:
 		return consolelogin.MachineKey(wl.Name), true
-	case engine.KindVM:
-		return consolelogin.VMKey(wl.Name), true
 	}
 	return "", false
 }
@@ -109,6 +104,10 @@ func (s *server) handleConsoleLoginGet(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if wl.Kind == engine.KindVM {
+		writeJSON(w, http.StatusOK, map[string]any{"set": true, "mode": loginVM, "source": "vm"})
+		return
+	}
 	e, source, project, ok := s.lookupConsoleLogin(wl)
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{"set": false})

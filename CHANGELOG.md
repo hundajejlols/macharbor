@@ -13,6 +13,8 @@ things.
   restart at that time.
 - **Stop** and **Restart** shut a Tart virtual machine down properly; before, they
   cut its power. Needs Tart 2.12.0 or newer.
+- **The console of a virtual machine** asks for the user and password of the virtual
+  machine itself. The separate console login for virtual machines is gone.
 
 ## [0.5.0] - 2026-12-25
 

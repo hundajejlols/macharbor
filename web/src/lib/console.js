@@ -54,6 +54,7 @@ export function chunkBytes(bytes, size = 32 * 1024) {
 // consoleLoginLabel describes the console login of an object for the summary box.
 export function consoleLoginLabel(info) {
   if (!info?.set) return 'Not set — the panel account is used';
+  if (info.mode === 'vm') return 'The same user and password as in the virtual machine';
   if (info.source === 'compose') return `${info.user} (from Compose project ${info.project})`;
   return `${info.user} (${info.mode === 'linux' ? 'Linux login' : 'console login'})`;
 }

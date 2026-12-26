@@ -44,10 +44,16 @@
     {#if info.source === 'compose'}
       <p class="note">This login belongs to the Compose project and is changed there.</p>
     {/if}
-    <div class="row">
-      <button class="btn sm" type="button" onclick={() => (dialog = 'set')}>{info.set ? 'Change' : 'Set console login'}</button>
-      {#if own}<button class="btn sm" type="button" onclick={() => (dialog = 'remove')}>Remove</button>{/if}
-    </div>
+    {#if info.mode === 'vm'}
+      {#if workload.image?.startsWith('ghcr.io/cirruslabs/')}
+        <p class="note">This image comes with the user <b>admin</b> and the password <b>admin</b>. To change it, run <code>passwd</code> in the console.</p>
+      {/if}
+    {:else}
+      <div class="row">
+        <button class="btn sm" type="button" onclick={() => (dialog = 'set')}>{info.set ? 'Change' : 'Set console login'}</button>
+        {#if own}<button class="btn sm" type="button" onclick={() => (dialog = 'remove')}>Remove</button>{/if}
+      </div>
+    {/if}
   {/if}
 </section>
 

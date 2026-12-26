@@ -23,6 +23,7 @@ const (
 // Login methods, as logged in the "console opened" audit record.
 const (
 	loginLinux   = "linux"   // the machine's own Linux login
+	loginVM      = "vm"      // the virtual machine's own login
 	loginConsole = "console" // MacHarbor prompt, stored console credentials
 	loginPanel   = "panel"   // MacHarbor prompt, panel account
 )
@@ -33,6 +34,7 @@ const (
 	hasUserTimeout   = 10 * time.Second
 
 	noConsoleLoginLine   = "\x1b[2mNo console login is set for this object. Use the panel account.\x1b[0m\r\n"
+	serialConsoleLine    = "\x1b[2mThis is the console of the virtual machine. Press Enter if it stays empty.\x1b[0m\r\n"
 	hostConsoleLoginLine = "\x1b[2mUse the panel account.\x1b[0m\r\n"
 	loginIncorrect       = "Login incorrect\r\n\r\n"
 	loginTooMany         = "Too many attempts, try again in a few minutes\r\n"
@@ -81,7 +83,7 @@ func (r *wsReader) stopReading() { r.stopOnce.Do(func() { close(r.stop) }) }
 // loginPlan says how a console is logged in.
 type loginPlan struct {
 	method      string
-	check       func(user, pass string) bool // nil for loginLinux
+	check       func(user, pass string) bool // nil when the guest asks for its own login
 	limitPrefix string                       // prepended to the client IP as the limiter key
 }
 
@@ -115,11 +117,7 @@ func (s *server) planLogin(ctx context.Context, p engine.Provider, wl engine.Wor
 			}}
 		}
 	case engine.KindVM:
-		if e, ok := logins.Get(consolelogin.VMKey(wl.Name)); ok && e.Hash != "" {
-			return loginPlan{method: loginConsole, limitPrefix: "console:", check: func(user, pass string) bool {
-				return consolelogin.CheckHash(e, user, pass)
-			}}
-		}
+		return loginPlan{method: loginVM}
 	}
 	return loginPlan{method: loginPanel, check: s.opts.Auth.Check}
 }

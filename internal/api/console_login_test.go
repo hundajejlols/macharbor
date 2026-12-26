@@ -5,6 +5,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -578,4 +581,39 @@ func TestLoginAuditFields(t *testing.T) {
 			t.Fatalf("login = %q", got)
 		}
 	})
+}
+
+// The VM asks for its own login: the panel adds no prompt in front of it.
+func TestConsoleOfVMHasNoPanelPrompt(t *testing.T) {
+	p := &fakeConsoler{fake: &fake{}, state: engine.StateRunning,
+		spec: engine.ConsoleSpec{Argv: []string{"/bin/sh", "-c", "printf 'debian login: '; read u; echo hello $u"}},
+		wl:   engine.Workload{ID: consoleID, Name: "a", Kind: engine.KindVM}}
+	e := newConsoleEnvProvider(t, p, nil, nil)
+	c := e.dialRaw(consoleID)
+	if out := readUntil(t, c, "debian login: "); strings.Contains(out, "panel account") {
+		t.Fatalf("panel prompt in %q", out)
+	}
+	send(t, c, websocket.MessageBinary, "bob\r")
+	readUntil(t, c, "hello bob")
+}
+
+// A serial console is silent until a key is pressed: its login was printed
+// when the VM started.
+func TestSerialConsoleSaysPressEnter(t *testing.T) {
+	dir, err := os.MkdirTemp("", "mhb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "c")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	p := &fakeConsoler{fake: &fake{avail: true}, state: engine.StateRunning,
+		spec: engine.ConsoleSpec{DialUnix: sock},
+		wl:   engine.Workload{ID: consoleID, Name: "a", Kind: engine.KindVM}}
+	e := newConsoleEnvProvider(t, p, nil, nil)
+	readUntil(t, e.dialRaw(consoleID), "Press Enter")
 }

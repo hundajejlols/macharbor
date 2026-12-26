@@ -125,7 +125,7 @@ func (s *server) serveConsole(
 
 	target, plan := prepare(r.Context())
 	var login loginResult
-	if plan.method != loginLinux {
+	if plan.check != nil {
 		pt := promptTarget{
 			name:     target.promptName,
 			auditID:  target.auditID,
@@ -160,6 +160,12 @@ func (s *server) serveConsole(
 		slog.Warn("console start failed", "workload", target.auditID, "err", err)
 		conn.Close(closeStartFail, startFailedReason(err))
 		return
+	}
+	if spec.DialUnix != "" {
+		// The guest printed its login long before this console was opened.
+		wctx, cancel := context.WithTimeout(connCtx, stateCheckTimeout)
+		_ = conn.Write(wctx, websocket.MessageBinary, []byte(serialConsoleLine))
+		cancel()
 	}
 	if login.resize != nil {
 		_ = sess.Resize(login.resize[0], login.resize[1])
