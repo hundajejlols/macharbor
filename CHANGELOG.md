@@ -6,6 +6,11 @@ things.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-27
+
+A settings page, and two things that make the panel nicer to use every day. Use **Update** in
+the panel or run `macharbor update`; your account, settings and backups stay as they are.
+
 - **Charts of an app** no longer blink with "Loading…" every few seconds.
 - **New** is in the top right corner now, next to your account, on every page.
 - **Settings**, behind the gear in the top bar: light or dark theme, the charts and the task log, start at
