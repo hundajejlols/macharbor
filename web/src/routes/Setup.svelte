@@ -10,7 +10,7 @@
   import { restartURL } from '../lib/restart.js';
   import { navigate } from '../lib/router.svelte.js';
   import { homebrewReady, stillInstalling } from '../lib/programs.js';
-  import { accountError, codeFromHash, panelURLs, passwordStrength, waitForPanel } from '../lib/setup.js';
+  import { accountError, codeFromHash, keepCode, panelURLs, passwordStrength, waitForPanel } from '../lib/setup.js';
 
   // account: who is logged in, '' before the first step.
   let { account, onready } = $props();
@@ -18,7 +18,7 @@
   const steps = ['Account', 'Server', 'Programs', 'Access', 'Start'];
 
   // The code leaves the address bar at once, so it is not kept in the history.
-  let code = $state(codeFromHash(location.hash));
+  let code = $state(keepCode(untrack(() => account) ? null : codeFromHash(location.hash)));
   if (location.hash) history.replaceState(null, '', location.pathname);
 
   let codeOk = $state(false);
@@ -49,7 +49,9 @@
     try {
       await api.setup(code);
       codeOk = true;
+      keepCode(code);
     } catch (e) {
+      if (e.status === 403) keepCode(null);
       error = e.status === 403 ? 'This setup code is not valid. Copy the link from the terminal again.' : e.message;
     } finally {
       busy = false;
@@ -61,6 +63,7 @@
     error = '';
     try {
       await api.createAccount(code, { username: username.trim(), password });
+      keepCode(null);
       notice = 'Your account is ready. Starting MacHarbor…';
     } catch (e) {
       error = e.message;
@@ -152,8 +155,10 @@
       code = code.trim();
       checkCode();
     } else if (step === 0) {
-      error = accountError({ username, password, repeat });
-      if (!error) createAccount();
+      const wrong = accountError({ username, password, repeat });
+      error = wrong?.text || '';
+      if (wrong) document.getElementById(`setup-${wrong.field}`)?.focus();
+      else createAccount();
     } else if (testing) finish(true);
     else if (step === 1) go(2);
     else if (step === 2) leavePrograms();

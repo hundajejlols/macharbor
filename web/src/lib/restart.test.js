@@ -9,7 +9,8 @@ it('keeps the token in the address', () => {
 it('knows where the restart is', () => {
   const asked = { state: 'asked' };
   expect(phase({ view: asked, waited: 5 })).toBe('going');
-  expect(phase({ view: asked, waited: 100 })).toBe('stuck'); // an open app asks something
+  expect(phase({ view: asked, waited: 30 })).toBe('going');
+  expect(phase({ view: asked, waited: 50 })).toBe('stuck'); // an open app asks something
   expect(phase({ view: asked, down: true, waited: 100 })).toBe('down');
   expect(phase({ view: asked, down: true, waited: 500 })).toBe('long');
   expect(phase({ view: null, down: true, waited: 5 })).toBe('down');

@@ -7,7 +7,7 @@ export const RESTART_PATH = '/restart';
 export const restartURL = (token) => `${RESTART_PATH}#${token}`;
 export const tokenFromHash = (hash) => String(hash || '').replace(/^#/, '');
 
-export const SLOW_S = 90; // the Mac still answers: something keeps it
+export const SLOW_S = 45; // the Mac still answers: something keeps it
 export const LONG_S = 240; // it does not answer yet
 
 // phase tells what the page shows. view is the last answer or null, down that
