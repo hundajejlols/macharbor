@@ -6,6 +6,13 @@ things.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+Two fixes for the new setup, found on a real Mac mini. Use **Update** in the panel or run
+`macharbor update`; your account, settings and backups stay as they are. If the setup said
+that macOS did not accept **Start when power is connected**, choose it again in the
+**Server** tab.
+
 - **A calmer first start:** the terminal no longer talks about an "invalid or missing
   certificate" and TLS errors when everything is fine.
 - **Start when power is connected** works together with the start after a power failure.
