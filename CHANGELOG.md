@@ -6,6 +6,11 @@ things.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+An app library: pick a service, click once, and it runs. Use **Update** in the panel or run
+`macharbor update`; your account, settings and backups stay as they are.
+
 - **App library**, behind the shop icon in the top bar: Jellyfin, Navidrome, Audiobookshelf, Immich,
   Nextcloud, Paperless-ngx, Uptime Kuma, FreshRSS and a game server for Minecraft with one click. MacHarbor
   finds a free name and port, sets up databases and first passwords, shows the progress and what to do
