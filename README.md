@@ -65,13 +65,19 @@ the panel:
 | **Start** | MacHarbor starts at login. Then, if you like, it restarts the Mac and shows what came back by itself. |
 
 On a **headless Mac mini**, open one of the setup links printed in the terminal
-from another computer. Accept the self-signed HTTPS certificate warning once.
+from another computer. The browser warns once that the connection is not private,
+because MacHarbor signs its own certificate. In Safari choose **Show Details**, then
+**visit this website**; in Chrome choose **Advanced**, then **Proceed**.
+
 When macOS needs your Mac password, it asks in a window on the Mac's own screen,
 never in the browser; without a screen, the page gives you a command for SSH.
 
 After setup, open **`https://<your-mac>.local:8443`** (or
 `https://localhost:8443` locally). To skip the browser wizard, set a password in
 the terminal first: `~/macharbor/macharbor admin set-password --user admin`.
+
+**4. Install your first app.** With OrbStack running, click the shop icon in the top
+bar, pick an app such as Jellyfin, and click **Install**.
 
 See the [Headless Mac mini & start at login guide](docs/headless-setup.md) for
 unattended reboot/power-loss settings, `serve` flags, clearing macOS browser
@@ -89,16 +95,17 @@ As of December 2026:
 
 | | MacHarbor | [Proxmacs](https://github.com/buldezir/proxmacs) | [Udon](https://udon.sh) |
 | --- | --- | --- | --- |
-| **Workloads** | Containers, Compose projects, and Linux machines via OrbStack; full VMs via Tart or QEMU | Full Linux and macOS VMs via Tart (QEMU on Linux) | Containers (Apple container engine or OrbStack), Linux VMs, app catalog |
+| **Workloads** | Containers, Compose projects, and Linux machines via OrbStack; full VMs via Tart or QEMU | Full Linux and macOS VMs via Tart (QEMU on Linux) | Containers (Apple container engine or OrbStack) |
+| **One-click apps** | 9, each tested with backup and restore | None listed | Over 80 |
 | **Macs** | Apple Silicon and Intel (any macOS supported by OrbStack) | Apple Silicon (macOS 26+) or Linux on Mac | Apple Silicon (macOS 26+) |
-| **Backups** | Containers and VMs, manual or daily, to a folder or drive, with in-place or copy restore | VM backups to a drive, network share, or Proxmox Backup Server, also offsite | See its site |
-| **License & price** | Free, MIT | Free, AGPL-3.0 | Paid one-time license after trial |
+| **Backups** | Containers and VMs, manual or daily, to a folder or drive, with in-place or copy restore | VM backups to a drive, network share, or Proxmox Backup Server, also offsite | None listed on its site |
+| **License & price** | Free, MIT | Free, AGPL-3.0 | Paid, one-time, after a trial |
 
-- **Choose MacHarbor** for Docker containers, Compose stacks, and lightweight
-  Linux machines in one self-hosted panel, or if you run an Intel Mac.
+- **Choose MacHarbor** for apps, Compose stacks, Linux machines and full virtual
+  machines in one free panel with backups, or if you run an Intel Mac.
 - **Choose Proxmacs** if you need backups to a network share or offsite.
-- **Choose Udon** if you want a curated app catalog, built-in file sharing, or
-  an AI assistant.
+- **Choose Udon** if you want a much larger app catalog, built-in file sharing,
+  or an AI assistant.
 
 ## What's included
 
@@ -108,9 +115,10 @@ As of December 2026:
   for phones too.
 - **App library:** install Jellyfin, Navidrome, Audiobookshelf, Immich,
   Nextcloud, Paperless-ngx, Uptime Kuma, FreshRSS or a game server for Minecraft
-  from the shop icon in the top bar. MacHarbor picks a free port, shows the progress, and removes
-  everything again when you cancel or something fails. The list is small on
-  purpose: each app was installed, backed up and restored on a real Mac first.
+  from the shop icon in the top bar. MacHarbor picks a free port, shows the
+  progress, and removes everything again when you cancel or something fails. The
+  list is small on purpose: each app was installed, backed up and restored on a
+  real Mac first.
 - **Guided creation & Compose stacks:** dedicated fields for ports, host folders
   (`~/` supported), and environment variables, with live port-conflict checks
   and free-port suggestions. Manage and delete whole Compose projects as one
@@ -147,11 +155,11 @@ As of December 2026:
     </td>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/new-container-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/new-container-light.png">
-        <img src="docs/images/new-container-light.png" alt="New container form highlighting a port conflict on 8096 and suggesting free port 8097">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/library-light.png">
+        <img src="docs/images/library-light.png" alt="App library with tiles for Jellyfin, Navidrome, Audiobookshelf, Immich, Nextcloud, Paperless-ngx, Uptime Kuma, FreshRSS and a game server for Minecraft">
       </picture>
-      <sub><b>New container form</b> — live port-conflict check and free-port suggestion</sub>
+      <sub><b>App library</b> — pick an app, click Install</sub>
     </td>
   </tr>
 </table>

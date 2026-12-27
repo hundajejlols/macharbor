@@ -55,6 +55,25 @@ Yes. Turn on **Start with this Mac** when you create a machine, or later on its
 page. MacHarbor starts these machines once after each restart of the Mac, so it
 must itself start at login. A machine that you stop stays off until then.
 
+## How do I install Jellyfin, Immich or Nextcloud on a Mac?
+
+Click the shop icon in the top bar of the panel, pick the app and click
+**Install**. Some apps ask one question, such as the folder with your films.
+MacHarbor downloads the app, starts it, checks that it answers and shows its
+address. OrbStack must be installed and running. For Nextcloud and Paperless-ngx
+MacHarbor makes the first password and shows it on the page of the app in the
+library.
+
+Anything that is not in the library can still run as a container or a Compose
+project.
+
+## Why does the browser say that the connection is not private?
+
+The connection is encrypted, but MacHarbor signs its own certificate, so the
+browser cannot check who made it. Accept it once for each address: in Safari
+**Show Details**, then **visit this website**; in Chrome **Advanced**, then
+**Proceed**. Do this only for the address of your own Mac.
+
 ## Can I run Docker containers and Compose projects?
 
 Yes — anything OrbStack runs. Create a container from an image with guided port,
