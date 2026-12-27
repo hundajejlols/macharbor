@@ -8,7 +8,7 @@
 
 <section class="group">
   <h2>About and help</h2>
-  <Row {s} id="about" title="MacHarbor {version.replace(/^v/, '')}" text="Free and open source, MIT license.">
+  <Row {s} id="about" title="MacHarbor {version.replace(/^v/, '')}" text="Free and open source, MIT license. Names and icons in the app library belong to their projects, which are not connected with MacHarbor.">
     {#snippet control()}
       <a class="btn" href="{REPO}#readme" target="_blank" rel="noreferrer">Documentation<Icon name="external" size={14} /></a>
       <a class="btn" href="{REPO}/issues" target="_blank" rel="noreferrer">Report a problem<Icon name="external" size={14} /></a>

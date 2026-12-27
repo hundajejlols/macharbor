@@ -20,6 +20,9 @@ import (
 // EngineName identifies OrbStack workloads.
 const EngineName = "orbstack"
 
+// AppLabel names the entry of the app library that a container came from.
+const AppLabel = "macharbor.app"
+
 const jsonFormat = "{{json .}}"
 
 // Containers lists and controls containers via the docker CLI.
@@ -100,12 +103,20 @@ func redactEnv(args []string) []string {
 // List returns all containers, with CPU/memory merged in for running ones.
 // A failing `docker stats` does not fail the listing.
 func (c *Containers) List(ctx context.Context) ([]engine.Workload, error) {
+	ws, err := c.list(ctx)
+	if slices.ContainsFunc(ws, func(w engine.Workload) bool { return w.State == engine.StateRunning }) {
+		c.mergeStats(ctx, ws)
+	}
+	return ws, err
+}
+
+// list is List without the stats, which take a second or more.
+func (c *Containers) list(ctx context.Context) ([]engine.Workload, error) {
 	rows, err := c.ps(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var ws []engine.Workload
-	running := false
 	for _, r := range rows {
 		labels := parseLabels(r.Labels)
 		if labels[backup.InternalLabel] == "true" {
@@ -120,6 +131,7 @@ func (c *Containers) List(ctx context.Context) ([]engine.Workload, error) {
 			Image:          r.Image,
 			ComposeProject: labels["com.docker.compose.project"],
 			CreatedByTool:  createdByTool(labels),
+			App:            labels[AppLabel],
 		}
 		if r.Ports != "" {
 			for _, p := range strings.Split(r.Ports, ",") {
@@ -128,15 +140,9 @@ func (c *Containers) List(ctx context.Context) ([]engine.Workload, error) {
 				}
 			}
 		}
-		if w.State == engine.StateRunning {
-			running = true
-		}
 		ws = append(ws, w)
 	}
 	c.addStoppedPorts(ctx, ws)
-	if running {
-		c.mergeStats(ctx, ws)
-	}
 	return ws, nil
 }
 

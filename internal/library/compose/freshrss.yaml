@@ -1,0 +1,28 @@
+services:
+  freshrss:
+    image: {{.Image}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:80"
+    environment:
+      TZ: {{.TZ}}
+      # Look for new articles twice an hour.
+      CRON_MIN: "1,31"
+    volumes:
+      - data:/var/www/FreshRSS/data
+      - extensions:/var/www/FreshRSS/extensions
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: freshrss
+      macharbor.install: {{.Install}}
+volumes:
+  data:
+    labels:
+      macharbor.install: {{.Install}}
+  extensions:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

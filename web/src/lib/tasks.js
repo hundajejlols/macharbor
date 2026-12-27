@@ -10,7 +10,7 @@ export function mergeTasks(list, { reset, tasks }) {
   return [...byId.values()].sort((a, b) => b.id - a.id).slice(0, KEEP);
 }
 
-const KIND = { vm: 'VM', compose: 'project', program: '' };
+const KIND = { vm: 'VM', compose: 'project', program: '', app: '' };
 const TITLE = {
   install: (o) => `Install ${o}`,
   start: (o) => `Start ${o}`,

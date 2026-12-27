@@ -39,6 +39,7 @@ type Workload struct {
 	Image          string   `json:"image"`
 	ComposeProject string   `json:"composeProject"`
 	Ports          []string `json:"ports"`
+	App            string   `json:"app,omitempty"` // entry of the app library it came from
 	CPUPercent     float64  `json:"cpuPercent"`
 	MemBytes       uint64   `json:"memBytes"`
 	CreatedByTool  bool     `json:"createdByTool"`

@@ -12,6 +12,9 @@ describe('match', () => {
     expect(match('/w/a/b/c%20d')).toEqual({ name: 'detail', params: { id: 'a/b/c d' } });
     expect(match('/settings')).toEqual({ name: 'settings', params: { section: '' } });
     expect(match('/settings/account/')).toEqual({ name: 'settings', params: { section: 'account' } });
+    expect(match('/library')).toEqual({ name: 'library', params: { id: '' } });
+    expect(match('/library/uptime-kuma/')).toEqual({ name: 'library', params: { id: 'uptime-kuma' } });
+    expect(match('/library/a/b').name).toBe('not-found');
     expect(match('/settings/a/b').name).toBe('not-found');
     expect(match('/nope')).toEqual({ name: 'not-found', params: {} });
     expect(match('/w/')).toEqual({ name: 'not-found', params: {} });

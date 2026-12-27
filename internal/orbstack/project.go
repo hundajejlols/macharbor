@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/engine"
@@ -74,6 +76,30 @@ func (p *Provider) RemoveProject(ctx context.Context, project string) error {
 	_ = os.Remove(dir) // fails (harmlessly) unless the folder is empty
 	return nil
 }
+
+// ContainerList returns the containers without their CPU and memory use.
+func (p *Provider) ContainerList(ctx context.Context) ([]engine.Workload, error) {
+	return p.c.list(ctx)
+}
+
+// VolumeNames returns the names of all volumes.
+func (p *Provider) VolumeNames(ctx context.Context) ([]string, error) {
+	out, err := p.c.run(ctx, "volume", "ls", "-q")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(out)), nil
+}
+
+// HasProjectFile reports whether a project was created here and not deleted.
+func (p *Provider) HasProjectFile(project string) bool {
+	_, path := p.composeFile(project)
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// PortTaken reports whether a program of this Mac uses the TCP port.
+func (p *Provider) PortTaken(port int) bool { return p.portTaken("tcp", ":"+strconv.Itoa(port)) }
 
 const detailsFormat = `{"created":{{json .Created}},"started":{{json .State.StartedAt}},"running":{{json .State.Running}},"mounts":{{json .Mounts}}}`
 

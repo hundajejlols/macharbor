@@ -8,6 +8,7 @@
   import { dismissable } from './lib/dismiss.js';
   import { api, events } from './lib/api.js';
   import { backups, closeBackup, unwatchBackups, watchBackups } from './lib/backups.svelte.js';
+  import { finishedApps } from './lib/library.js';
   import { live, refresh, reset, start } from './lib/live.svelte.js';
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
@@ -20,6 +21,7 @@
   import CreateMachine from './routes/CreateMachine.svelte';
   import CreateVM from './routes/CreateVM.svelte';
   import Detail from './routes/Detail.svelte';
+  import Library from './routes/Library.svelte';
   import Login from './routes/Login.svelte';
   import Overview from './routes/Overview.svelte';
   import Project from './routes/Project.svelte';
@@ -142,11 +144,20 @@
     'create-vm': 'New virtual machine',
     detail: 'Details',
     project: 'App',
+    library: 'App library',
     settings: 'Settings',
     'not-found': 'Not found',
   };
   $effect(() => {
     document.title = phase === 'app' ? `${titles[router.route.name]} · MacHarbor` : 'MacHarbor';
+  });
+
+  // An app that was installed while the user is on another page.
+  let seenTasks = [];
+  $effect(() => {
+    const names = finishedApps(seenTasks, live.tasks);
+    seenTasks = live.tasks;
+    if (untrack(() => router.route.name) !== 'library') for (const name of names) notify(`${name} is ready. Open it from the App library.`, 'success');
   });
 
   const ondelete = (w) => (deleting = w);
@@ -238,6 +249,8 @@
           <CreateMachine />
         {:else if router.route.name === 'create-vm'}
           <CreateVM />
+        {:else if router.route.name === 'library'}
+          <Library id={router.route.params.id} />
         {:else if router.route.name === 'settings'}
           <Settings section={router.route.params.section} {username} {version} onrename={(name) => (username = name)} />
         {:else}

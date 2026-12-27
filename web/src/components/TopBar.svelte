@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
   import Menu from './Menu.svelte';
+  import StoreIcon from './StoreIcon.svelte';
   import { live } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
   import { link, router } from '../lib/router.svelte.js';
@@ -88,14 +89,15 @@
     <span class="reconnect" role="status" title="Reconnecting…"><span class="spinner" aria-hidden="true"></span><span class="reconnect-text">Reconnecting…</span></span>
   {/if}
   <span class="sp"></span>
-  <!-- One blue button per page: the settings have their own. -->
-  <Menu class="btn new {router.route.name === 'settings' ? '' : 'btn-primary'}">
+  <!-- One blue button per page: these have their own. -->
+  <Menu class="btn new {['settings', 'library'].includes(router.route.name) ? '' : 'btn-primary'}">
     {#snippet button()}<Icon name="plus" size={14} /><span class="new-text">New</span>{/snippet}
     <a href="/new/container" use:link>Container</a>
     <a href="/new/compose" use:link>Compose project</a>
     <a href="/new/machine" use:link>Linux machine</a>
     <a href="/new/vm" use:link>Virtual machine</a>
   </Menu>
+  <a class="icon-btn gear" href="/library" use:link aria-label="App library" title="App library" aria-current={router.route.name === 'library' ? 'page' : undefined}><StoreIcon /></a>
   <a class="icon-btn gear" href="/settings" use:link aria-label="Settings" title="Settings" aria-current={router.route.name === 'settings' ? 'page' : undefined}><Icon name="gear" size={20} /></a>
   <Menu class="btn who" label="Account: {username}">
     {#snippet button()}<Icon name="user" /><span class="name">{username}</span>{/snippet}
@@ -187,6 +189,7 @@
     }
     .tree-toggle {
       display: inline-grid;
+      flex: none;
       width: 44px;
       height: 44px;
       margin-left: -12px;
@@ -220,7 +223,7 @@
       min-height: 32px;
     }
     .ver {
-      max-width: 5rem;
+      display: none; /* it is in Settings, too */
     }
     .top :global(.new) {
       width: 40px;

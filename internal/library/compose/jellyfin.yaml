@@ -1,0 +1,31 @@
+services:
+  jellyfin:
+    image: {{.Image}}
+    hostname: jellyfin # the name that its apps show
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:8096"
+    environment:
+      TZ: {{.TZ}}
+    volumes:
+      - config:/config
+      - cache:/cache
+      - type: bind
+        source: {{.Folder}}
+        target: /films
+        read_only: true
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: jellyfin
+      macharbor.install: {{.Install}}
+volumes:
+  config:
+    labels:
+      macharbor.install: {{.Install}}
+  cache:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

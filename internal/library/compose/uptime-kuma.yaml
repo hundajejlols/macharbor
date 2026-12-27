@@ -1,0 +1,22 @@
+services:
+  uptime-kuma:
+    image: {{.Image}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:3001"
+    environment:
+      TZ: {{.TZ}}
+    volumes:
+      - data:/app/data
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: uptime-kuma
+      macharbor.install: {{.Install}}
+volumes:
+  data:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

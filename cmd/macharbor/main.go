@@ -30,6 +30,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/hoststats"
+	"github.com/hundajejlols/macharbor/internal/library"
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/netx"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
@@ -265,6 +266,12 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	}
 	apps := newPrograms(cfg, tasks, prov)
 	defer apps.Close()
+	appLibrary, err := newLibrary(ctx, cfg, prov, tasks)
+	if err != nil {
+		fmt.Fprintln(errw, "Error: app library:", err)
+		return 1
+	}
+	defer appLibrary.Close()
 	managed := underLaunchd(os.Getenv("XPC_SERVICE_NAME"), os.Getppid())
 	var hostBinDir string
 	resolvedExe, err := resolvedExecutable()
@@ -325,6 +332,8 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		switch {
 		case apps.Installing():
 			return "Programs are still being installed. Wait until they are ready."
+		case appLibrary.Installing():
+			return "An app is being installed. Wait until it is ready."
 		case serverSetup.NeedsPassword():
 			return "macOS still waits for your password, in a window on the Mac’s screen."
 		case backups.Running():
@@ -370,7 +379,12 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 			// The user may close the terminal now, also during an install.
 			signal.Ignore(syscall.SIGHUP)
 			waited := make(chan struct{})
-			go func() { defer close(waited); waitInstalls(ctx, apps, serverSetup); close(handedOver) }()
+			go func() {
+				defer close(waited)
+				waitInstalls(ctx, apps, serverSetup)
+				appLibrary.WaitInstalls(ctx)
+				close(handedOver)
+			}()
 			select {
 			case <-waited:
 				return true
@@ -423,6 +437,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		FirstRun:      firstRun,
 		Settings:      panel,
 		Programs:      apps,
+		Library:       appLibrary,
 		Server:        serverSetup,
 		Restart:       restarts,
 	}), netx.LocalPrefixes(), tailscale.Load)
@@ -526,6 +541,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	// open panel tabs), so Shutdown only waits for short in-flight requests.
 	cancelBase()
 	go backups.Close(backupCloseTimeout) // at the same time as the rest; waited for above
+	go appLibrary.Close()
 	// Hijacked console/display connections and async VM jobs are not tracked
 	// by Shutdown; wait for their cleanup concurrently here.
 	var shutdownWG sync.WaitGroup
@@ -568,6 +584,23 @@ const (
 	minConsoleIdle     = 30 * time.Second
 )
 
+// dockerSocket is where OrbStack listens.
+func dockerSocket() (string, error) {
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".orbstack", "run", "docker.sock"), err
+}
+
+// newLibrary opens the app library and cleans up what a crash has left.
+func newLibrary(ctx context.Context, cfg config.Config, prov *orbstack.Provider, tasks *tasklog.Log) (*library.Manager, error) {
+	socket, err := dockerSocket()
+	if err != nil {
+		return nil, err
+	}
+	m := library.New(library.Options{Dir: filepath.Join(cfg.DataDir, "library"), Engine: prov, Images: dockerapi.New(socket), Tasks: tasks})
+	go m.Watch(ctx)
+	return m, nil
+}
+
 // openBackups sets up backups through OrbStack's Docker socket and the
 // engines of virtual machines.
 func openBackups(cfg config.Config, prov *orbstack.Provider, vms []engine.VMArchiver, tasks *tasklog.Log) (*backup.Manager, error) {
@@ -575,8 +608,12 @@ func openBackups(cfg config.Config, prov *orbstack.Provider, vms []engine.VMArch
 	if err != nil {
 		return nil, err
 	}
+	socket, err := dockerSocket()
+	if err != nil {
+		return nil, err
+	}
 	return backup.New(backup.Options{
-		Docker:   dockerapi.New(filepath.Join(home, ".orbstack", "run", "docker.sock")),
+		Docker:   dockerapi.New(socket),
 		Machines: prov.Machines(),
 		VMs:      vms,
 		HasOrbStack: func() bool {

@@ -60,6 +60,10 @@ func (s *server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
 		writeErrMsg(w, http.StatusConflict, "A backup or restore is running. Restart when it has finished.")
 		return
 	}
+	if s.opts.Library != nil && s.opts.Library.Installing() {
+		writeErrMsg(w, http.StatusConflict, "An app is being installed. Restart when it is ready.")
+		return
+	}
 	if err := s.opts.Update.Restart(r.Context()); err != nil {
 		writeUpdateError(w, err)
 		return

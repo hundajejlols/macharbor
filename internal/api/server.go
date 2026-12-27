@@ -106,6 +106,8 @@ type Options struct {
 	Restart RestartTest
 	// Programs serves /api/programs; nil means that it is not available.
 	Programs Programs
+	// Library serves /api/library; nil means that it is not available.
+	Library Library
 	// Settings serves /api/settings; nil means that it is not available.
 	Settings *PanelSettings
 	// FirstRun is the unfinished setup; nil means that there is none.
@@ -216,6 +218,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	s.backupRoutes(mux)
 	s.firstRunRoutes(mux)
 	s.programRoutes(mux)
+	s.libraryRoutes(mux)
 	s.serverSetupRoutes(mux)
 	s.restartRoutes(mux)
 	s.settingsRoutes(mux)

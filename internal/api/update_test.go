@@ -181,3 +181,13 @@ func TestUpdateRestartErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateRestartWaitsForAnInstall(t *testing.T) {
+	var requests []string
+	s := newTestServerOpts(t, engine.NewRegistry(&fake{}), func(o *Options) {
+		o.Update, o.Library = fakeUpdate{started: &requests}, &libraryFake{busy: true}
+	})
+	if rec := s.do("POST", "/api/update/restart", ""); rec.Code != 409 || !strings.Contains(rec.Body.String(), "being installed") || len(requests) != 0 {
+		t.Fatal(rec.Code, rec.Body, requests)
+	}
+}

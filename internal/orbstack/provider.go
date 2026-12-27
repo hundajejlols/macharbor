@@ -214,13 +214,81 @@ func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) 
 	return EngineName + "/" + string(engine.KindContainer) + "/" + id, nil
 }
 
+func (p *Provider) composeFile(project string) (dir, path string) {
+	dir = filepath.Join(p.composeDir, project)
+	return dir, filepath.Join(dir, "compose.yaml")
+}
+
 // CreateCompose writes the project file and brings the project up.
 func (p *Provider) CreateCompose(ctx context.Context, project string, yaml []byte) error {
+	if err := p.ReserveProject(ctx, project, yaml); err != nil {
+		return err
+	}
+	if err := p.UpProject(ctx, project); err != nil {
+		dir, path := p.composeFile(project)
+		p.cleanupFailedCompose(ctx, project, dir, path)
+		return err
+	}
+	return nil
+}
+
+// UpProject creates and starts the containers of a project from its file.
+func (p *Provider) UpProject(ctx context.Context, project string) error {
+	_, path := p.composeFile(project)
+	_, err := p.c.run(ctx, "compose", "-p", project, "-f", path, "up", "-d")
+	return err
+}
+
+// InstallLabel marks what one install of an app has made: its containers,
+// volumes and network.
+const InstallLabel = "macharbor.install"
+
+var installRe = regexp.MustCompile(`^[0-9a-f]{16,}$`)
+
+// DiscardProject deletes what the install made for a project, and the file of
+// the project if it is still the one of that install. It goes by the label and
+// not by the name of the project: something else may have that name by now.
+func (p *Provider) DiscardProject(ctx context.Context, project, install string) error {
+	if !nameRe.MatchString(project) || !installRe.MatchString(install) {
+		return invalid("invalid project name (%s)", nameRule)
+	}
+	filter := "label=" + InstallLabel + "=" + install
+	for _, c := range []struct{ list, remove []string }{
+		{[]string{"ps", "-a", "-q", "--no-trunc", "--filter", filter}, []string{"rm", "-f", "-v"}},
+		{[]string{"network", "ls", "-q", "--no-trunc", "--filter", filter}, []string{"network", "rm"}},
+		{[]string{"volume", "ls", "-q", "--filter", filter}, []string{"volume", "rm"}},
+	} {
+		out, err := p.c.run(ctx, c.list...)
+		if err != nil {
+			return err
+		}
+		if ids := strings.Fields(string(out)); len(ids) > 0 {
+			if _, err := p.c.run(ctx, append(c.remove, ids...)...); err != nil {
+				return err
+			}
+		}
+	}
+	dir, path := p.composeFile(project)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !strings.Contains(string(raw), install) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	_ = os.Remove(dir) // fails (harmlessly) unless the folder is empty
+	return nil
+}
+
+// ReserveProject writes the file of a new project, so that nobody else gets the
+// name.
+func (p *Provider) ReserveProject(ctx context.Context, project string, yaml []byte) error {
 	if !nameRe.MatchString(project) {
 		return invalid("invalid project name (%s)", nameRule)
 	}
-	dir := filepath.Join(p.composeDir, project)
-	path := filepath.Join(dir, "compose.yaml")
+	dir, path := p.composeFile(project)
 	// Never overwrite an existing project: neither one created here before
 	// (its compose file) nor one started elsewhere (its containers).
 	if _, err := os.Stat(path); err == nil {
@@ -243,10 +311,6 @@ func (p *Provider) CreateCompose(ctx context.Context, project string, yaml []byt
 			return errProjectExists
 		}
 		return fmt.Errorf("write compose file: %w", err)
-	}
-	if _, err := p.c.run(ctx, "compose", "-p", project, "-f", path, "up", "-d"); err != nil {
-		p.cleanupFailedCompose(ctx, project, dir, path)
-		return err
 	}
 	return nil
 }

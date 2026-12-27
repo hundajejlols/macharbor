@@ -212,3 +212,77 @@ func TestRemoveProjectKeepsTheFileWhenItFails(t *testing.T) {
 		t.Errorf("calls %q", f.Calls)
 	}
 }
+
+func TestContainerListKnowsTheAppAndAsksForNoStats(t *testing.T) {
+	f := execx.NewFake()
+	f.Set(psCmd, []byte(`{"ID":"a1","Names":"kuma-app-1","Image":"x:1","State":"running","Ports":"0.0.0.0:3001->3001/tcp","Labels":"com.docker.compose.project=kuma,macharbor.app=uptime-kuma"}`), nil)
+	p, _ := newProvider(t, f)
+	ws, err := p.ContainerList(context.Background())
+	if err != nil || len(ws) != 1 || ws[0].App != "uptime-kuma" || ws[0].ComposeProject != "kuma" {
+		t.Fatalf("%+v, %v", ws, err)
+	}
+	if n := countCalls(f, statsCmd); n != 0 {
+		t.Error("asked for stats")
+	}
+}
+
+func TestVolumeNames(t *testing.T) {
+	f := execx.NewFake()
+	f.Set("docker --context orbstack volume ls -q", []byte("a_data\nb\n"), nil)
+	p, _ := newProvider(t, f)
+	if got, err := p.VolumeNames(context.Background()); err != nil || !reflect.DeepEqual(got, []string{"a_data", "b"}) {
+		t.Fatal(got, err)
+	}
+}
+
+func TestReserveUpAndDiscardAProject(t *testing.T) {
+	ctx := context.Background()
+	const install = "0123456789abcdef"
+	f := newFake(t)
+	p, dir := newProvider(t, f)
+	path := filepath.Join(dir, "films", "compose.yaml")
+	if p.HasProjectFile("films") {
+		t.Fatal("there is no file yet")
+	}
+	if err := p.ReserveProject(ctx, "films", []byte("label: "+install)); err != nil || !p.HasProjectFile("films") {
+		t.Fatal(err)
+	}
+	if err := p.ReserveProject(ctx, "films", []byte("other")); !errors.Is(err, engine.ErrInvalid) {
+		t.Fatalf("second time: %v", err)
+	}
+	f.Set("docker --context orbstack compose -p films -f "+path+" up -d", nil, nil)
+	if err := p.UpProject(ctx, "films"); err != nil {
+		t.Fatal(err)
+	}
+
+	const docker, filter = "docker --context orbstack ", " --filter label=macharbor.install=" + install
+	f.Set(docker+"ps -a -q --no-trunc"+filter, []byte("c1\n"), nil)
+	f.Set(docker+"rm -f -v c1", nil, nil)
+	f.Set(docker+"network ls -q --no-trunc"+filter, []byte("n1\n"), nil)
+	f.Set(docker+"network rm n1", nil, nil)
+	f.Set(docker+"volume ls -q"+filter, []byte("films_a\nfilms_b\n"), nil)
+	f.Set(docker+"volume rm films_a films_b", nil, &execx.ExitError{Code: 1, Stderr: "OrbStack is gone"})
+	// What is still there must stay known: the file keeps the name.
+	if err := p.DiscardProject(ctx, "films", install); err == nil || !p.HasProjectFile("films") {
+		t.Fatal(err)
+	}
+	f.Set(docker+"volume rm films_a films_b", nil, nil)
+	if err := p.DiscardProject(ctx, "films", install); err != nil || p.HasProjectFile("films") {
+		t.Fatal(err)
+	}
+
+	// The user has made something else with the same name meanwhile.
+	for _, list := range []string{"ps -a -q --no-trunc", "network ls -q --no-trunc", "volume ls -q"} {
+		f.Set(docker+list+filter, nil, nil)
+	}
+	if err := p.ReserveProject(ctx, "films", []byte("services: {}")); err != nil {
+		t.Fatal(err)
+	}
+	calls := len(f.Calls)
+	if err := p.DiscardProject(ctx, "films", install); err != nil || !p.HasProjectFile("films") || len(f.Calls) != calls+3 {
+		t.Fatalf("%v, %q", err, f.Calls[calls:])
+	}
+	if err := p.DiscardProject(ctx, "films", ""); err == nil || len(f.Calls) != calls+3 {
+		t.Fatal("without an install every unlabelled object would match")
+	}
+}

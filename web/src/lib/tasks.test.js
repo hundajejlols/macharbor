@@ -23,6 +23,7 @@ describe('mergeTasks', () => {
 describe('taskTitle', () => {
   it.each([
     [{ action: 'start', kind: 'vm', name: 'debian' }, 'Start VM debian'],
+    [{ action: 'install', kind: 'app', name: 'Jellyfin' }, 'Install Jellyfin'],
     [{ action: 'stop' }, 'Stop container web'],
     [{ action: 'restart', kind: 'compose', name: 'media' }, 'Restart project media'],
     [{ action: 'delete', kind: 'machine', name: 'dev' }, 'Delete machine dev'],

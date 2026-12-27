@@ -318,6 +318,13 @@ func (c *Client) LoadImage(ctx context.Context, tar io.Reader) error {
 
 // PullImage downloads name:tag or name@digest.
 func (c *Client) PullImage(ctx context.Context, ref string) error {
+	return c.PullImageProgress(ctx, ref, nil)
+}
+
+// PullImageProgress is PullImage that tells how many bytes are there. The total
+// grows while the engine learns the sizes of the layers; layers that this Mac
+// has already do not count.
+func (c *Client) PullImageProgress(ctx context.Context, ref string, progress func(done, total int64)) error {
 	q := url.Values{"fromImage": {ref}}
 	if !strings.Contains(ref, "@") {
 		// Without a tag the engine would download every tag.
@@ -328,7 +335,33 @@ func (c *Client) PullImage(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
-	return streamError(rc)
+	type layer struct{ done, total int64 }
+	layers := map[string]layer{}
+	return readStream(rc, func(m streamMessage) {
+		l := layers[m.ID]
+		switch m.Status {
+		case "Downloading":
+			l = layer{m.Detail.Current, max(m.Detail.Total, m.Detail.Current)}
+		case "Download complete", "Pull complete":
+			l.done = l.total
+		default:
+			return
+		}
+		if progress == nil || l == layers[m.ID] {
+			return
+		}
+		layers[m.ID] = l
+		var sum layer
+		for _, l := range layers {
+			sum.done, sum.total = sum.done+l.done, sum.total+l.total
+		}
+		progress(sum.done, sum.total)
+	})
+}
+
+// RemoveImage deletes an image that no container uses.
+func (c *Client) RemoveImage(ctx context.Context, ref string) error {
+	return c.call(ctx, "DELETE", "/images/"+ref, nil, nil, nil)
 }
 
 // TagImage gives the image src the name ref.
@@ -350,15 +383,26 @@ func splitTag(ref string) (repo, tag string) {
 	return ref, "latest"
 }
 
-// streamError reads a progress stream to its end; errors that happen after the
-// answer has started are messages inside it.
-func streamError(rc io.ReadCloser) error {
+type streamMessage struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Error  string `json:"error"`
+	Detail struct {
+		Current int64 `json:"current"`
+		Total   int64 `json:"total"`
+	} `json:"progressDetail"`
+}
+
+// streamError reads a progress stream to its end.
+func streamError(rc io.ReadCloser) error { return readStream(rc, func(streamMessage) {}) }
+
+// readStream passes on the messages of a progress stream; errors that happen
+// after the answer has started are messages inside it.
+func readStream(rc io.ReadCloser, on func(streamMessage)) error {
 	defer rc.Close()
 	dec := json.NewDecoder(rc)
 	for {
-		var m struct {
-			Error string `json:"error"`
-		}
+		var m streamMessage
 		if err := dec.Decode(&m); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
@@ -367,5 +411,6 @@ func streamError(rc io.ReadCloser) error {
 		if m.Error != "" {
 			return &Error{Status: http.StatusOK, Message: m.Error}
 		}
+		on(m)
 	}
 }

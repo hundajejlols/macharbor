@@ -6,6 +6,10 @@ things.
 
 ## [Unreleased]
 
+- **App library**, behind the shop icon in the top bar: Jellyfin, Uptime Kuma and FreshRSS with one
+  click. MacHarbor finds a free name and port, shows the progress and what to do first. Canceled or
+  failed installs remove everything they made, and nothing else.
+
 ## [0.7.2] - 2026-12-27
 
 A settings page, and two things that make the panel nicer to use every day. Use **Update** in

@@ -313,3 +313,38 @@ func TestEngineNotRunning(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestPullTellsHowMuchIsThere(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		for _, line := range []string{
+			`{"status":"Pulling from app","id":"1"}`,
+			`{"status":"Already exists","id":"aa"}`,
+			`{"status":"Downloading","id":"bb","progressDetail":{"current":10,"total":100}}`,
+			`{"status":"Downloading","id":"cc","progressDetail":{"current":5,"total":50}}`,
+			`{"status":"Download complete","id":"bb","progressDetail":{}}`,
+			`{"status":"Extracting","id":"bb","progressDetail":{"current":3,"total":100}}`,
+			`{"status":"Pull complete","id":"cc","progressDetail":{}}`,
+			`{"status":"Status: Downloaded"}`,
+		} {
+			io.WriteString(w, line+"\n")
+		}
+	})
+	var got [][2]int64
+	err := c.PullImageProgress(context.Background(), "app:1", func(done, total int64) { got = append(got, [2]int64{done, total}) })
+	want := [][2]int64{{10, 100}, {15, 150}, {105, 150}, {150, 150}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, %v", got, err)
+	}
+}
+
+func TestRemoveImage(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "DELETE" || r.URL.Path != "/images/host/app:1" || r.URL.Query().Has("force") {
+			t.Errorf("%s %s", r.Method, r.URL)
+		}
+		io.WriteString(w, `[]`)
+	})
+	if err := c.RemoveImage(context.Background(), "host/app:1"); err != nil {
+		t.Error(err)
+	}
+}

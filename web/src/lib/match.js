@@ -13,6 +13,8 @@ export function match(pathname) {
   if (STATIC[p]) return { name: STATIC[p], params: {} };
   const settings = /^\/settings(?:\/([a-z]+))?$/.exec(p);
   if (settings) return { name: 'settings', params: { section: settings[1] || '' } };
+  const library = /^\/library(?:\/([a-z0-9-]+))?$/.exec(p);
+  if (library) return { name: 'library', params: { id: library[1] || '' } };
   if (p.startsWith('/w/') && p.length > 3) {
     try {
       const id = p.slice(3).split('/').map(decodeURIComponent).join('/');
