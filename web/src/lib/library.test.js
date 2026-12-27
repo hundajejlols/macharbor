@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { address, finishedApps, footer, formValues, matchesApp, notes, progress, shelves } from './library.js';
+import { address, appSize, finishedApps, footer, formValues, matchesApp, notes, progress, shelves } from './library.js';
 
-const app = (over) => ({ id: 'jellyfin', name: 'Jellyfin', category: 'Films and music', what: 'Watch your own films.', size: 420e6, ...over });
+const app = (over) => ({ id: 'jellyfin', name: 'Jellyfin', category: 'Films and music', what: 'Watch your own films.', parts: [{ name: 'Jellyfin', size: 420e6 }], ...over });
 
 describe('shelves', () => {
   const apps = [app(), app({ id: 'k', name: 'Uptime Kuma', category: 'Home network', what: 'Tells you when a site is down.' }), app({ id: 'n', name: 'Navidrome', what: 'Music.' })];
@@ -19,6 +19,7 @@ describe('footer of a tile', () => {
   it.each([
     [{}, { left: 'No questions', right: 'Set up' }],
     [{ folder: 'Folder with your films' }, { left: '1 question', right: 'Set up' }],
+    [{ license: { name: 'EULA' } }, { left: 'License to accept', right: 'Set up' }],
     [{ own: { name: 'jellyfin', port: 8096 } }, { left: 'You already have it', right: 'port 8096' }],
     [{ installed: { port: 8097, running: true }, own: { port: 1 } }, { left: 'Installed', right: 'port 8097', tone: 'ok' }],
     [{ installed: { running: false } }, { left: 'Installed, stopped', right: '', tone: 'muted' }],
@@ -34,11 +35,21 @@ describe('footer of a tile', () => {
 
 describe('progress', () => {
   it('names the step', () => {
-    expect(progress({ state: 'waiting' })).toEqual({ step: 0, percent: null, text: 'Waiting for the install before it' });
-    expect(progress({ state: 'downloading', done: 105e6, total: 420e6 })).toEqual({ step: 0, percent: 25, text: 'Downloading, 105 of 420 MB' });
-    expect(progress({ state: 'starting' })).toEqual({ step: 1, percent: null, text: 'Starting and waiting until it answers' });
-    expect(progress({ state: 'removing' }).text).toBe('Removing what this install made');
+    expect(progress({ state: 'waiting' }, app())).toEqual({ step: 0, percent: null, text: 'Waiting for the install before it' });
+    expect(progress({ state: 'downloading', done: 105e6, total: 420e6 }, app())).toEqual({ step: 0, percent: 25, text: 'Downloading, 105 of 420 MB' });
+    expect(progress({ state: 'starting' }, app())).toEqual({ step: 1, percent: null, text: 'Starting and waiting until it answers' });
+    expect(progress({ state: 'removing' }, app()).text).toBe('Removing what this install made');
   });
+});
+
+describe('an app with several parts', () => {
+  const photos = app({ parts: [{ name: 'Database', size: 100e6 }, { name: 'Immich', size: 300e6 }] });
+  it('names the part that is being downloaded', () => {
+    expect(progress({ state: 'downloading', part: 1, done: 300e6, total: 400e6 }, photos).step).toBe(1);
+    expect(progress({ state: 'starting', part: 1 }, photos).step).toBe(2);
+  });
+  it('adds up the download', () => expect(appSize(photos)).toBe('400 MB'));
+  it('uses GB for big ones', () => expect(appSize(app({ parts: [{ size: 1.24e9 }] }))).toBe('1.2 GB'));
 });
 
 describe('notes', () => {
@@ -56,12 +67,14 @@ describe('notes', () => {
 });
 
 it('formValues sends the port as a number and refuses what is not one', () => {
-  expect(formValues({ name: ' films ', port: ' 8097 ', folder: '/x' })).toEqual({ values: { name: 'films', port: 8097, folder: '/x' } });
+  expect(formValues({ name: ' films ', port: ' 8097 ', folder: '/x' })).toEqual({ values: { name: 'films', port: 8097, folder: '/x', license: false } });
+  expect(formValues({ name: 'a', port: '1', license: true }).values.license).toBe(true);
   for (const port of ['', '80a', '8.5']) expect(formValues({ name: 'a', port }).error.field).toBe('port');
 });
 
 it('address keeps the name that the user came with', () => {
   expect(address('mac.local', 8096)).toBe('http://mac.local:8096');
+  expect(address('mac.local', 25565, true)).toBe('mac.local:25565'); // players type it into the game
 });
 
 it('finishedApps tells only what ended well since the last look', () => {

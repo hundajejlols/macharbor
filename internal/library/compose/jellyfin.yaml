@@ -1,6 +1,6 @@
 services:
   jellyfin:
-    image: {{.Image}}
+    image: {{index .Images 0}}
     hostname: jellyfin # the name that its apps show
     restart: unless-stopped
     ports:

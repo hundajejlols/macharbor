@@ -6,9 +6,11 @@ things.
 
 ## [Unreleased]
 
-- **App library**, behind the shop icon in the top bar: Jellyfin, Uptime Kuma and FreshRSS with one
-  click. MacHarbor finds a free name and port, shows the progress and what to do first. Canceled or
-  failed installs remove everything they made, and nothing else.
+- **App library**, behind the shop icon in the top bar: Jellyfin, Navidrome, Audiobookshelf, Immich,
+  Nextcloud, Paperless-ngx, Uptime Kuma, FreshRSS and a game server for Minecraft with one click. MacHarbor
+  finds a free name and port, sets up databases and first passwords, shows the progress and what to do
+  first. Canceled or failed installs remove everything they made, and nothing else.
+- **Backups** of some apps left an empty volume without a name each time. They do not any more.
 
 ## [0.7.2] - 2026-12-27
 

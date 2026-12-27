@@ -206,7 +206,7 @@ func (l *loader) close() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTime)
 	defer cancel()
-	if err := l.t.m.o.Docker.Remove(ctx, l.id); err != nil {
+	if err := l.t.m.o.Docker.RemoveWithVolumes(ctx, l.id); err != nil {
 		slog.Warn("backup: remove the loader", "err", err)
 	}
 }

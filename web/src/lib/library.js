@@ -17,6 +17,13 @@ export function shelves(apps, query) {
 
 const percent = ({ done = 0, total = 0 }) => (total ? Math.min(100, Math.floor((done / total) * 100)) : 0);
 const mb = (n) => Math.round((n || 0) / 1e6);
+
+// appSize is the download of all parts.
+export function appSize(a) {
+  const n = a.parts.reduce((sum, p) => sum + p.size, 0);
+  return n < 1e9 ? `${mb(n)} MB` : `${(n / 1e9).toFixed(1)} GB`;
+}
+
 const port = (c) => (c.port ? `port ${c.port}` : '');
 
 // footer is the last line of a tile; ready: OrbStack runs.
@@ -34,18 +41,18 @@ export function footer(a, ready) {
   }
   if (a.installed) return a.installed.running ? { left: 'Installed', right: port(a.installed), tone: 'ok' } : { left: 'Installed, stopped', right: port(a.installed), tone: 'muted' };
   if (a.own) return { left: 'You already have it', right: port(a.own) };
-  return { left: a.folder ? '1 question' : 'No questions', right: ready ? 'Set up' : '' };
+  return { left: a.license ? 'License to accept' : a.folder ? '1 question' : 'No questions', right: ready ? 'Set up' : '' };
 }
 
-// progress describes a running job; step 0 is the download, 1 the start.
-export function progress(job) {
+// progress describes a running job; the steps are the parts of the app, then the start.
+export function progress(job, app) {
   switch (job.state) {
     case 'waiting':
       return { step: 0, percent: null, text: 'Waiting for the install before it' };
     case 'downloading':
-      return { step: 0, percent: percent(job), text: `Downloading, ${mb(job.done)} of ${mb(job.total)} MB` };
+      return { step: job.part || 0, percent: percent(job), text: `Downloading, ${mb(job.done)} of ${mb(job.total)} MB` };
     case 'starting':
-      return { step: 1, percent: null, text: 'Starting and waiting until it answers' };
+      return { step: app.parts.length, percent: null, text: 'Starting and waiting until it answers' };
     default:
       return { step: -1, percent: null, text: 'Removing what this install made' };
   }
@@ -61,13 +68,14 @@ export function notes(a, s, form) {
 }
 
 // formValues checks what only the browser can: the port must be a number.
-export function formValues({ name, port, folder = '' }) {
+export function formValues({ name, port, folder = '', license = false }) {
   const p = String(port).trim();
   if (!/^\d{1,5}$/.test(p)) return { error: { field: 'port', text: 'Use a number from 1024 to 65535.' } };
-  return { values: { name: name.trim(), port: Number(p), folder } };
+  return { values: { name: name.trim(), port: Number(p), folder, license } };
 }
 
-export const address = (host, p) => `http://${host}:${p}`;
+// A game takes the address without http://.
+export const address = (host, p, game) => `${game ? '' : 'http://'}${host}:${p}`;
 
 // finishedApps are the names of apps whose install ended well between two
 // states of the task log.

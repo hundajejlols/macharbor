@@ -7,7 +7,7 @@
   import Icon from '../components/Icon.svelte';
   import Waves from '../components/Waves.svelte';
   import { api } from '../lib/api.js';
-  import { address, footer, formValues, notes, progress, shelves } from '../lib/library.js';
+  import { address, appSize, footer, formValues, notes, progress, shelves } from '../lib/library.js';
   import { projectHref } from '../lib/match.js';
   import { notify } from '../lib/notices.svelte.js';
   import { link } from '../lib/router.svelte.js';
@@ -19,20 +19,26 @@
   let error = $state('');
   let query = $state('');
   let suggestion = $state(null);
-  let form = $state(null); // { name, port, folder }
+  let form = $state(null); // { name, port, folder, license }
   let wrong = $state({ field: '', text: '' });
   let advanced = $state(false);
   let browsing = $state(null); // { path, parent, folders }
   let sending = $state(false);
   let asking = $state(false); // "Cancel the install?"
+  let login = $state(null); // { user, password }, once the user wants to see it
   let timer = 0;
   let gone = false;
 
   const app = $derived(data?.apps.find((a) => a.id === id));
   const job = $derived(app?.job);
-  const now = $derived(job && job.state !== 'failed' ? progress(job) : null);
+  const now = $derived(job && job.state !== 'failed' ? progress(job, app) : null);
   const groups = $derived(data ? shelves(data.apps, query) : []);
   const asksForValues = $derived(!!app && !data.reason && !job && !app.installed);
+
+  // A password that is shown must not outlive its app.
+  $effect(() => {
+    if (job || !app?.installed) login = null;
+  });
 
   async function load() {
     clearTimeout(timer);
@@ -60,11 +66,11 @@
   });
 
   // Free values are asked for once, when the form appears. After an error the
-  // next load() asks again. keep: what the user chose in an earlier try.
-  async function suggest(keep) {
+  // next load() asks again.
+  async function suggest() {
     const s = await api.librarySuggestion(id);
     suggestion = s;
-    form = keep || { name: s.name, port: String(s.port), folder: '' };
+    form = { name: s.name, port: String(s.port), folder: '', license: false };
   }
 
   async function refuse(field, text) {
@@ -100,10 +106,12 @@
   }
 
   async function changeSettings() {
-    const { name, port, folder = '' } = job;
+    const { name, port, folder = '', license = false } = job;
+    const keep = { name, port: String(port), folder, license };
     try {
+      suggestion = await api.librarySuggestion(id);
+      form = keep; // before the job goes: load() makes a new one when there is none
       await api.dismissApp(id);
-      await suggest({ name, port: String(port), folder });
       advanced = true;
     } catch (e) {
       notify(e.message, 'error');
@@ -136,10 +144,19 @@
     document.getElementById('lib-browse')?.focus();
   }
 
-  async function copy(text) {
+  // The password comes only when somebody asks for it.
+  async function withLogin(use) {
+    try {
+      use(login || (await api.libraryLogin(id)));
+    } catch (e) {
+      notify(e.status === 404 ? 'The password is not in the settings of the app any more' : e.message, 'error');
+    }
+  }
+
+  async function copy(text, what = 'Address') {
     try {
       await navigator.clipboard.writeText(text);
-      notify('Address copied', 'success');
+      notify(`${what} copied`, 'success');
     } catch {
       notify('The browser did not allow copying', 'error');
     }
@@ -147,11 +164,11 @@
 </script>
 
 {#snippet icon(a, big)}
-  <span class="ico" class:big><img src="/apps/{a.id}.svg" alt="" /></span>
+  <span class="ico" class:big><img src="/apps/{a.icon}" alt="" /></span>
 {/snippet}
 
 {#snippet addressBox(label, port)}
-  <div class="address"><span>{label}</span><b class="num">{address(host, port)}</b></div>
+  <div class="address"><span>{label}</span><b class="num">{address(host, port, app.game)}</b></div>
 {/snippet}
 
 <main class="page">
@@ -211,6 +228,7 @@
           <p>{app.first}</p>
           <ol>{#each app.steps as step (step)}<li>{step}</li>{/each}</ol>
         {/if}
+        {#if app.notice}<p class="hint">{app.notice}</p>{/if}
       </div>
 
       <section class="panel" id="lib-panel" tabindex="-1" aria-label="Install {app.name}">
@@ -223,7 +241,7 @@
             {job.leftover ? 'Some of what this install had made is still here. MacHarbor removes it as soon as OrbStack runs.' : 'What this install had made is removed.'} Your folders and your other apps were not touched.
           </p>
           <div class="row">
-            <button class="btn btn-primary" type="button" disabled={sending || !!data.reason} onclick={() => send({ name: job.name, port: job.port, folder: job.folder || '' })}>Try again</button>
+            <button class="btn btn-primary" type="button" disabled={sending || !!data.reason} onclick={() => send({ name: job.name, port: job.port, folder: job.folder || '', license: !!job.license })}>Try again</button>
             <button class="btn" type="button" onclick={changeSettings}>Change the settings</button>
           </div>
           {#if job.detail}
@@ -242,7 +260,7 @@
           <p class="num">{now.text}</p>
           {#if now.step >= 0}
             <ul class="parts">
-              {#each [`Download ${app.name}`, 'Start and check that it answers'] as part, i (part)}
+              {#each [...app.parts.map((p) => `Download ${p.name}`), 'Start and check that it answers'] as part, i (part)}
                 <li class:wait={i > now.step}>
                   {#if i < now.step}<span class="ok"><Icon name="check" /></span>{:else}<span class="dot" class:now={i === now.step}></span>{/if}
                   <span>{part}</span>
@@ -256,14 +274,24 @@
           <h3 class={app.installed.running ? 'ok' : ''} role="status">
             {#if app.installed.running}<Icon name="check" />{app.name} is running{:else}{app.name} is installed, but stopped{/if}
           </h3>
-          {#if app.installed.port}{@render addressBox('Address', app.installed.port)}{/if}
+          {#if app.installed.port}{@render addressBox(app.game ? 'Players connect to' : 'Address', app.installed.port)}{/if}
           <div class="row">
             {#if app.installed.running && app.installed.port}
-              <a class="btn btn-primary" href={address(host, app.installed.port)} target="_blank" rel="noopener noreferrer">Open {app.name}<Icon name="external" size={14} /></a>
-              <button class="btn" type="button" onclick={() => copy(address(host, app.installed.port))}>Copy</button>
+              {#if !app.game}<a class="btn btn-primary" href={address(host, app.installed.port)} target="_blank" rel="noopener noreferrer">Open {app.name}<Icon name="external" size={14} /></a>{/if}
+              <button class="btn" class:btn-primary={app.game} type="button" onclick={() => copy(address(host, app.installed.port, app.game))}>{app.game ? 'Copy address' : 'Copy'}</button>
             {/if}
             <a class="btn" href={projectHref(app.installed.project)} use:link>Logs and settings</a>
           </div>
+          {#if app.login}
+            <div class="login">
+              <span>Username</span><code>admin</code><span></span>
+              <button class="btn" type="button" aria-label="Copy username" onclick={() => copy('admin', 'Username')}>Copy</button>
+              <span>Password</span><code>{login ? login.password : '••••••••'}</code>
+              <button class="btn" type="button" aria-label="{login ? 'Hide' : 'Show'} password" onclick={() => (login ? (login = null) : withLogin((l) => (login = l)))}>{login ? 'Hide' : 'Show'}</button>
+              <button class="btn" type="button" aria-label="Copy password" onclick={() => withLogin((l) => copy(l.password, 'Password'))}>Copy</button>
+            </div>
+            <p class="hint">MacHarbor made this password for the first login. If you change it in {app.name}, the new one is not shown here.</p>
+          {/if}
           <div class="first">
             <h3>Do this first</h3>
             <p><b>{app.first}</b></p>
@@ -276,7 +304,7 @@
             {#if app.own}
               <p class="note"><Icon name="alert" size={14} /><span>You already have {app.name}, set up by yourself{app.own.port ? `, on port ${app.own.port}` : ''}. Installing here makes a second one next to it.</span></p>
             {/if}
-            {@render addressBox('It will open at', form.port.trim() || '…')}
+            {@render addressBox(app.game ? 'Players will connect to' : 'It will open at', form.port.trim() || '…')}
             {#each notes(app, suggestion, form) as text (text)}<p class="note"><Icon name="alert" size={14} /><span>{text}</span></p>{/each}
 
             {#if app.folder}
@@ -307,6 +335,16 @@
               </div>
             {/if}
 
+            {#if app.license}
+              <div class="field">
+                <label class="check">
+                  <input type="checkbox" id="lib-license" bind:checked={form.license} onchange={() => wrong.field === 'license' && (wrong = { field: '', text: '' })} aria-invalid={wrong.field === 'license'} aria-describedby="lib-license-err" />
+                  <span>I accept the <a href={app.license.url} target="_blank" rel="noopener noreferrer">{app.license.name}</a>.</span>
+                </label>
+                <FieldError id="lib-license-err" text={wrong.field === 'license' ? wrong.text : ''} />
+              </div>
+            {/if}
+
             <details bind:open={advanced}>
               <summary><Icon name="right" size={14} />Advanced</summary>
               <div class="adv">
@@ -323,7 +361,7 @@
               </div>
             </details>
 
-            <p class="hint">Downloads about {Math.round(app.size / 1e6)} MB. Its data stays on this Mac.</p>
+            <p class="hint">Downloads about {appSize(app)}.{app.parts.length > 1 ? ` ${app.parts.length} parts work together. You do not set them up.` : ''} Its data stays on this Mac.</p>
             {#if wrong.text && !wrong.field}<p class="alert" id="lib-error" tabindex="-1" role="alert">{wrong.text}</p>{/if}
             <div class="row"><button class="btn btn-primary" type="submit" disabled={sending}>{sending ? 'Starting…' : `Install ${app.name}`}</button></div>
           </form>
@@ -536,6 +574,29 @@
     font-size: 20px;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  .login {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .login span {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .login code {
+    font: 13px var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .field .check {
+    font-weight: 400;
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .note {
     display: flex;

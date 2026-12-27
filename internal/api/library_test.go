@@ -26,6 +26,12 @@ func (f *libraryFake) Suggest(_ context.Context, id string) (library.Suggestion,
 	}
 	return library.Suggestion{Name: "a", Port: 8081, PortUsedBy: "b"}, nil
 }
+func (f *libraryFake) Login(_ context.Context, id string) (library.Login, error) {
+	if id != "a" {
+		return library.Login{}, engine.ErrNotFound
+	}
+	return library.Login{User: "admin", Password: "abcd"}, nil
+}
 func (f *libraryFake) Install(_ context.Context, id string, r library.Request) error {
 	f.last = r
 	if r.Port == 1 {
@@ -49,7 +55,9 @@ func TestLibrary(t *testing.T) {
 		{"GET", "/api/library", "", 200, `"reason":"OrbStack is not running"`},
 		{"GET", "/api/library/a", "", 200, `{"name":"a","port":8081,"portUsedBy":"b"}`},
 		{"GET", "/api/library/zz", "", 404, "not found"},
-		{"POST", "/api/library/a/install", `{"name":"x","port":8081,"folder":"/f"}`, 202, ""},
+		{"GET", "/api/library/a/login", "", 200, `{"user":"admin","password":"abcd"}`},
+		{"GET", "/api/library/zz/login", "", 404, "not found"},
+		{"POST", "/api/library/a/install", `{"name":"x","port":8081,"folder":"/f","license":true}`, 202, ""},
 		{"POST", "/api/library/a/install", `{"name":"x","port":1}`, 409, `"field":"port"`},
 		{"POST", "/api/library/a/install", `{"image":"evil"}`, 400, ""},
 		{"POST", "/api/library/a/cancel", "", 204, ""},
@@ -64,7 +72,7 @@ func TestLibrary(t *testing.T) {
 	if !slices.Equal(f.log, []string{"install a", "cancel a", "dismiss a"}) {
 		t.Fatal(f.log)
 	}
-	for _, path := range []string{"/api/library", "/api/library/a", "/api/library-folders"} {
+	for _, path := range []string{"/api/library", "/api/library/a", "/api/library/a/login", "/api/library-folders"} {
 		if rec := unauthenticated(s, path); rec.Code != 401 {
 			t.Errorf("%s: %d", path, rec.Code)
 		}

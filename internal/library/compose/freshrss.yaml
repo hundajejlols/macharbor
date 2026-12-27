@@ -1,6 +1,6 @@
 services:
   freshrss:
-    image: {{.Image}}
+    image: {{index .Images 0}}
     restart: unless-stopped
     ports:
       - "{{.Port}}:80"

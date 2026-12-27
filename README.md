@@ -106,8 +106,9 @@ As of December 2026:
   in one numbered Proxmox-style list (`100`, `101`, …) with ports, live CPU and
   memory, and direct **Open**, **Start**, or **Console** actions — mobile-ready
   for phones too.
-- **App library:** install Jellyfin, Uptime Kuma or FreshRSS from the shop icon
-  in the top bar. MacHarbor picks a free port, shows the progress, and removes
+- **App library:** install Jellyfin, Navidrome, Audiobookshelf, Immich,
+  Nextcloud, Paperless-ngx, Uptime Kuma, FreshRSS or a game server for Minecraft
+  from the shop icon in the top bar. MacHarbor picks a free port, shows the progress, and removes
   everything again when you cancel or something fails. The list is small on
   purpose: each app was installed, backed up and restored on a real Mac first.
 - **Guided creation & Compose stacks:** dedicated fields for ports, host folders

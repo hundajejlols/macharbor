@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -51,6 +53,7 @@ type Images interface {
 	Image(ctx context.Context, ref string) (dockerapi.Image, error)
 	PullImageProgress(ctx context.Context, ref string, progress func(done, total int64)) error
 	RemoveImage(ctx context.Context, ref string) error
+	Inspect(ctx context.Context, container string) ([]byte, error)
 }
 
 // Options configures New.
@@ -60,7 +63,7 @@ type Options struct {
 	Images Images
 	Tasks  *tasklog.Log
 	// Answers reports whether an app answers on a port of this Mac; nil asks it.
-	Answers      func(ctx context.Context, port int) bool
+	Answers      func(ctx context.Context, port int, game bool) bool
 	Poll         time.Duration // default 1 s
 	StartTimeout time.Duration // default 5 min
 }
@@ -71,6 +74,8 @@ type Copy struct {
 	Project string `json:"project,omitempty"`
 	Port    int    `json:"port,omitempty"`
 	Running bool   `json:"running"`
+
+	container string // its ID
 }
 
 // Job is an install that runs or failed.
@@ -79,6 +84,7 @@ type Job struct {
 	State  string `json:"state"`
 	Done   int64  `json:"done"` // bytes
 	Total  int64  `json:"total"`
+	Part   int    `json:"part"`             // of the app, that is being downloaded
 	Error  string `json:"error,omitempty"`  // in plain words
 	Detail string `json:"detail,omitempty"` // as Docker said it
 	// Leftover means that some of what a failed install made is still there. It
@@ -110,6 +116,8 @@ type Request struct {
 	Name   string `json:"name"`
 	Port   int    `json:"port"`
 	Folder string `json:"folder,omitempty"`
+	// License tells that the user has accepted the license of the app.
+	License bool `json:"license,omitempty"`
 }
 
 // Suggestion holds values that are free.
@@ -153,7 +161,10 @@ var noRedirect = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func answers(ctx context.Context, port int) bool {
+func answers(ctx context.Context, port int, game bool) bool {
+	if game {
+		return gameAnswers(ctx, port)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/", port), nil)
 	if err != nil {
 		return false
@@ -164,6 +175,27 @@ func answers(ctx context.Context, port int) bool {
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode < 400
+}
+
+// gameAnswers asks a Minecraft server for its status, in the short form that
+// all versions understand. A connection alone means nothing: OrbStack accepts
+// it before the server listens.
+func gameAnswers(ctx context.Context, port int) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	c, err := new(net.Dialer).DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	deadline, _ := ctx.Deadline()
+	_ = c.SetDeadline(deadline)
+	reply := make([]byte, 1)
+	if _, err := c.Write([]byte{0xfe, 1}); err != nil {
+		return false
+	}
+	_, err = io.ReadFull(c, reply)
+	return err == nil && reply[0] == 0xff
 }
 
 // hostPort reads "[ip:]host->container/tcp"; ok is false for other forms.
@@ -211,7 +243,7 @@ func (m *Manager) List(ctx context.Context) (List, error) {
 			r.Job = &Job{Request: Request{Name: left[i].Project}, State: StateRemoving}
 		}
 		for _, w := range have {
-			c := &Copy{Name: owner(w), Project: w.ComposeProject, Running: w.State == engine.StateRunning}
+			c := &Copy{Name: owner(w), Project: w.ComposeProject, Running: w.State == engine.StateRunning, container: w.ID[strings.LastIndex(w.ID, "/")+1:]}
 			for _, p := range w.Ports {
 				if host, container, ok := hostPort(p); ok && container == a.internal {
 					c.Port = host
@@ -220,8 +252,11 @@ func (m *Manager) List(ctx context.Context) (List, error) {
 			}
 			switch {
 			case w.App == a.ID && (r.Job == nil || r.Job.Name != c.Name):
-				r.Installed = c
-			case w.App == "" && repository(w.Image) == repository(a.image):
+				// A backup restored as a copy has the label too.
+				if r.Installed == nil || c.Running && !r.Installed.Running {
+					r.Installed = c
+				}
+			case w.App == "" && repository(w.Image) == repository(a.image()):
 				r.Own = c
 			}
 		}
@@ -344,6 +379,11 @@ func (m *Manager) Install(ctx context.Context, id string, r Request) error {
 	if r.Port < 1024 || r.Port > 65535 {
 		return wrong("port", "Use a number from 1024 to 65535.")
 	}
+	if a.License == nil {
+		r.License = false
+	} else if !r.License {
+		return wrong("license", "Tick the box to accept the license. The server cannot start without it.")
+	}
 	if a.Folder == "" {
 		r.Folder = ""
 	} else {
@@ -377,7 +417,7 @@ func (m *Manager) Install(ctx context.Context, id string, r Request) error {
 	}
 
 	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx)) // it goes on without the browser
-	j := &Job{Request: r, State: StateWaiting, Total: a.Size, install: n.Install, cancel: cancel}
+	j := &Job{Request: r, State: StateWaiting, Total: a.size(), install: n.Install, cancel: cancel}
 	if err := m.enter(u, id, j); err != nil || j.cancel == nil {
 		cancel()
 		return err
@@ -448,6 +488,12 @@ func (m *Manager) set(j *Job, change func(*Job)) {
 }
 
 func (m *Manager) run(ctx context.Context, a App, j *Job, n unfinished, task *tasklog.Handle) {
+	// Held until the clean-up is done: the next app may need the same image.
+	select {
+	case m.slot <- struct{}{}:
+		defer func() { <-m.slot }()
+	case <-ctx.Done():
+	}
 	err := m.install(ctx, a, j, &n, task)
 	if err == nil {
 		m.forget(a.ID, j)
@@ -504,10 +550,7 @@ func inPlainWords(a App, err error, stopped bool) string {
 }
 
 func (m *Manager) install(ctx context.Context, a App, j *Job, n *unfinished, task *tasklog.Handle) error {
-	select {
-	case m.slot <- struct{}{}:
-		defer func() { <-m.slot }()
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err := m.download(ctx, a, j, n, task); err != nil {
@@ -524,7 +567,7 @@ func (m *Manager) install(ctx context.Context, a App, j *Job, n *unfinished, tas
 	if err != nil {
 		return startError{err}
 	}
-	for end := time.Now().Add(m.opts.StartTimeout); !m.opts.Answers(ctx, j.Port); sleep(ctx, m.opts.Poll) {
+	for end := time.Now().Add(m.opts.StartTimeout); !m.opts.Answers(ctx, j.Port, a.Game); sleep(ctx, m.opts.Poll) {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -560,21 +603,79 @@ func (m *Manager) stillFree(ctx context.Context, j *Job) error {
 }
 
 func (m *Manager) download(ctx context.Context, a App, j *Job, n *unfinished, task *tasklog.Handle) error {
-	if _, err := m.opts.Images.Image(ctx, a.image); err == nil {
-		return nil
-	} else if !dockerapi.IsNotFound(err) {
-		return err
+	var missing []int
+	var left int64 // of the parts that are still to come
+	for i, p := range a.Parts {
+		if _, err := m.opts.Images.Image(ctx, p.image); err == nil {
+			continue
+		} else if !dockerapi.IsNotFound(err) {
+			return err
+		}
+		missing = append(missing, i)
+		n.Images = append(n.Images, p.image)
+		left += p.Size
 	}
-	n.Images = []string{a.image}
+	if len(missing) == 0 {
+		return nil
+	}
 	if err := m.note(*n); err != nil {
 		return err
 	}
-	m.set(j, func(j *Job) { j.State = StateDownloading })
-	return m.opts.Images.PullImageProgress(ctx, a.image, func(done, total int64) {
-		total = max(total, a.Size) // the engine learns the sizes one after another
-		m.set(j, func(j *Job) { j.Done, j.Total = done, total })
-		task.Progress("downloading", int(done*100/total))
-	})
+	var before int64 // what the parts before had
+	for _, i := range missing {
+		p := a.Parts[i]
+		left -= p.Size
+		size := p.Size
+		m.set(j, func(j *Job) { j.State, j.Part, j.Done, j.Total = StateDownloading, i, before, before+size+left })
+		err := m.opts.Images.PullImageProgress(ctx, p.image, func(done, total int64) {
+			size = max(size, total) // the engine learns the sizes one after another
+			done, total = before+done, before+size+left
+			m.set(j, func(j *Job) { j.Done, j.Total = done, total })
+			task.Progress("downloading", int(done*100/total))
+		})
+		if err != nil {
+			return err
+		}
+		before += size
+	}
+	return nil
+}
+
+// Login is the first account of an app.
+type Login struct {
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// Login returns the account that MacHarbor made for an installed app. The user
+// may have changed the password in the app since then.
+func (m *Manager) Login(ctx context.Context, id string) (Login, error) {
+	a, ok := find(id)
+	if !ok || !a.Login {
+		return Login{}, engine.ErrNotFound
+	}
+	l, err := m.List(ctx)
+	if err != nil {
+		return Login{}, err
+	}
+	i := slices.IndexFunc(l.Apps, func(r Row) bool { return r.ID == id && r.Installed != nil })
+	if i < 0 {
+		return Login{}, engine.ErrNotFound
+	}
+	raw, err := m.opts.Images.Inspect(ctx, l.Apps[i].Installed.container)
+	if err != nil {
+		return Login{}, err
+	}
+	var c struct{ Config struct{ Env []string } }
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return Login{}, fmt.Errorf("read the settings of %s: %w", a.Name, err)
+	}
+	for _, e := range c.Config.Env {
+		if password, ok := strings.CutPrefix(e, a.password+"="); ok {
+			return Login{User: "admin", Password: password}, nil
+		}
+	}
+	return Login{}, engine.ErrNotFound
 }
 
 // unfinished is the note about an install that has not ended well yet. As long
@@ -659,6 +760,20 @@ func (m *Manager) working(install string) bool {
 	return false
 }
 
+// needed tells whether another install that is at work uses the image. One that
+// waits for its turn looks later what is there.
+func (m *Manager) needed(image, install string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, j := range m.jobs {
+		if a, _ := find(id); j.install != install && !j.ended() && j.State != StateWaiting &&
+			slices.ContainsFunc(a.Parts, func(p Part) bool { return p.image == image }) {
+			return true
+		}
+	}
+	return false
+}
+
 // cleanUp deletes what an install made. If it does not work, the note stays and
 // Recover tries again.
 func (m *Manager) cleanUp(u unfinished) {
@@ -671,6 +786,9 @@ func (m *Manager) cleanUp(u unfinished) {
 		return
 	}
 	for _, image := range u.Images {
+		if m.needed(image, u.Install) {
+			continue
+		}
 		if err := m.opts.Images.RemoveImage(ctx, image); err != nil && !dockerapi.IsNotFound(err) {
 			slog.Info("image of an unfinished app stays", "image", image, "err", err)
 		}

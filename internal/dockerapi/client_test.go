@@ -88,6 +88,18 @@ func TestRemoveKeepsVolumes(t *testing.T) {
 	}
 }
 
+func TestRemoveWithVolumes(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); r.Method != "DELETE" || q.Get("force") != "1" || q.Get("v") != "1" {
+			t.Errorf("%s %s", r.Method, r.URL)
+		}
+		w.WriteHeader(204)
+	})
+	if err := c.RemoveWithVolumes(context.Background(), "abc"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestCreateSendsTheBodyAndReturnsTheID(t *testing.T) {
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any

@@ -1,0 +1,54 @@
+services:
+  database:
+    image: {{index .Images 0}}
+    restart: unless-stopped
+    command: --transaction-isolation=READ-COMMITTED
+    environment:
+      MARIADB_ROOT_PASSWORD: {{.Secret}}
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: {{.Secret}}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      start_period: 2m
+    labels:
+      macharbor.managed: "true"
+      macharbor.install: {{.Install}}
+  nextcloud:
+    image: {{index .Images 1}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:80"
+    environment:
+      TZ: {{.TZ}}
+      MYSQL_HOST: database
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: {{.Secret}}
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: {{.Password}}
+      # The Mac has several addresses, and they change.
+      NEXTCLOUD_TRUSTED_DOMAINS: "*"
+    volumes:
+      - nextcloud:/var/www/html
+    depends_on:
+      database:
+        condition: service_healthy
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: nextcloud
+      macharbor.install: {{.Install}}
+volumes:
+  database:
+    labels:
+      macharbor.install: {{.Install}}
+  nextcloud:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

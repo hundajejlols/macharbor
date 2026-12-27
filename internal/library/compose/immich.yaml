@@ -1,0 +1,75 @@
+services:
+  database:
+    image: {{index .Images 0}}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: {{.Secret}}
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: --data-checksums
+    shm_size: 128mb
+    volumes:
+      - database:/var/lib/postgresql
+    labels:
+      macharbor.managed: "true"
+      macharbor.install: {{.Install}}
+  redis:
+    image: {{index .Images 1}}
+    restart: unless-stopped
+    volumes:
+      - queue:/data
+    labels:
+      macharbor.managed: "true"
+      macharbor.install: {{.Install}}
+  immich-machine-learning:
+    image: {{index .Images 2}}
+    restart: unless-stopped
+    environment:
+      TZ: {{.TZ}}
+    volumes:
+      - models:/cache
+    labels:
+      macharbor.managed: "true"
+      macharbor.install: {{.Install}}
+  immich:
+    image: {{index .Images 3}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:2283"
+    environment:
+      TZ: {{.TZ}}
+      DB_USERNAME: postgres
+      DB_PASSWORD: {{.Secret}}
+      DB_DATABASE_NAME: immich
+    volumes:
+      - photos:/data
+      - cache:/cache
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: immich
+      macharbor.install: {{.Install}}
+volumes:
+  database:
+    labels:
+      macharbor.install: {{.Install}}
+  queue:
+    labels:
+      macharbor.install: {{.Install}}
+  models:
+    labels:
+      macharbor.install: {{.Install}}
+  photos:
+    labels:
+      macharbor.install: {{.Install}}
+  cache:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

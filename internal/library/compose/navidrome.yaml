@@ -1,0 +1,26 @@
+services:
+  navidrome:
+    image: {{index .Images 0}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:4533"
+    environment:
+      TZ: {{.TZ}}
+    volumes:
+      - data:/data
+      - type: bind
+        source: {{.Folder}}
+        target: /music
+        read_only: true
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: navidrome
+      macharbor.install: {{.Install}}
+volumes:
+  data:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

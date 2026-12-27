@@ -31,6 +31,7 @@ type Docker interface {
 	Start(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Remove(ctx context.Context, id string) error
+	RemoveWithVolumes(ctx context.Context, id string) error
 	Changes(ctx context.Context, id string) ([]string, error)
 	Export(ctx context.Context, id string) (io.ReadCloser, error)
 	Archive(ctx context.Context, id, path string) (io.ReadCloser, error)
@@ -491,7 +492,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 		}
 		for _, c := range cs {
 			if c.Labels[InternalLabel] == "true" {
-				if err := m.o.Docker.Remove(ctx, c.ID); err != nil {
+				if err := m.o.Docker.RemoveWithVolumes(ctx, c.ID); err != nil {
 					slog.Warn("backup recovery: remove the loader", "err", err)
 				}
 			}

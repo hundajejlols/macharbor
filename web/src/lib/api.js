@@ -106,6 +106,7 @@ export const api = {
   cancelProgram: (id) => request('POST', `/api/programs/${encodeURIComponent(id)}/cancel`),
   library: () => request('GET', '/api/library'),
   librarySuggestion: (id) => request('GET', `/api/library/${encodeURIComponent(id)}`),
+  libraryLogin: (id) => request('GET', `/api/library/${encodeURIComponent(id)}/login`),
   libraryFolders: (path) => request('GET', `/api/library-folders?path=${encodeURIComponent(path)}`),
   installApp: (id, values) => request('POST', `/api/library/${encodeURIComponent(id)}/install`, values),
   cancelApp: (id) => request('POST', `/api/library/${encodeURIComponent(id)}/cancel`),

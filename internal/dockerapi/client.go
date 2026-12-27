@@ -207,6 +207,12 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 	return c.call(ctx, "DELETE", "/containers/"+id, url.Values{"force": {"1"}}, nil, nil)
 }
 
+// RemoveWithVolumes also deletes the nameless volumes that Docker made for the
+// container because its image declares them. Named ones stay.
+func (c *Client) RemoveWithVolumes(ctx context.Context, id string) error {
+	return c.call(ctx, "DELETE", "/containers/"+id, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil)
+}
+
 // Changes returns the paths added or modified compared with the image.
 func (c *Client) Changes(ctx context.Context, id string) ([]string, error) {
 	var rows []struct {

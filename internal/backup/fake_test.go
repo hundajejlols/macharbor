@@ -280,12 +280,23 @@ func (f *fakeDocker) set(ctx context.Context, op, id string, running bool) error
 	return nil
 }
 
-func (f *fakeDocker) Remove(_ context.Context, id string) error {
+func (f *fakeDocker) Remove(ctx context.Context, id string) error { return f.remove(id, false) }
+
+func (f *fakeDocker) RemoveWithVolumes(ctx context.Context, id string) error {
+	return f.remove(id, true)
+}
+
+func (f *fakeDocker) remove(id string, volumes bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.find(id)
 	if c == nil {
 		return errNoSuch
+	}
+	// An image can declare volumes: a helper made from it gets nameless ones,
+	// and a container of the user may have data in his.
+	if helper := strings.HasPrefix(c.name, "macharbor-loader"); helper != volumes {
+		panic("the nameless volumes of " + c.name + " are handled wrongly")
 	}
 	if err := f.step("remove", c.name); err != nil {
 		return err

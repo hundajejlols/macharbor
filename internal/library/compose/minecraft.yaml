@@ -1,0 +1,29 @@
+services:
+  minecraft:
+    image: {{index .Images 0}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:25565"
+    environment:
+      TZ: {{.TZ}}
+      EULA: "TRUE" # the user has accepted it
+      MEMORY: 2G
+    # For the console of the server.
+    stdin_open: true
+    tty: true
+    # It saves the world before it stops.
+    stop_grace_period: 1m
+    volumes:
+      - data:/data
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: minecraft
+      macharbor.install: {{.Install}}
+volumes:
+  data:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

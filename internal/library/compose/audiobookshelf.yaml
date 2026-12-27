@@ -1,0 +1,34 @@
+services:
+  audiobookshelf:
+    image: {{index .Images 0}}
+    restart: unless-stopped
+    ports:
+      - "{{.Port}}:80"
+    environment:
+      TZ: {{.TZ}}
+    volumes:
+      - config:/config
+      - metadata:/metadata
+      - podcasts:/podcasts
+      - type: bind
+        source: {{.Folder}}
+        target: /audiobooks
+        read_only: true
+    labels:
+      macharbor.managed: "true"
+      macharbor.app: audiobookshelf
+      macharbor.install: {{.Install}}
+volumes:
+  config:
+    labels:
+      macharbor.install: {{.Install}}
+  metadata:
+    labels:
+      macharbor.install: {{.Install}}
+  podcasts:
+    labels:
+      macharbor.install: {{.Install}}
+networks:
+  default:
+    labels:
+      macharbor.install: {{.Install}}

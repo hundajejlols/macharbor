@@ -3,6 +3,8 @@ package library
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,6 +32,7 @@ type mac struct {
 	up       error
 	discard  error
 	answered bool
+	inspect  string // what Docker says about every container
 }
 
 func (f *mac) note(s string) { f.mu.Lock(); f.log = append(f.log, s); f.mu.Unlock() }
@@ -92,12 +95,20 @@ func (f *mac) PullImageProgress(ctx context.Context, ref string, p func(done, to
 	}
 	return nil
 }
-func (f *mac) RemoveImage(_ context.Context, ref string) error { f.note("rmi " + ref); return nil }
+func (f *mac) Inspect(_ context.Context, id string) ([]byte, error) {
+	f.note("inspect " + id)
+	return []byte(f.inspect), nil
+}
+func (f *mac) RemoveImage(_ context.Context, ref string) error {
+	f.note("rmi " + ref)
+	f.with(func() { f.images = slices.DeleteFunc(f.images, func(x string) bool { return x == ref }) })
+	return nil
+}
 
 func newManager(t *testing.T, f *mac) (*Manager, string, *tasklog.Log) {
 	dir, tasks := filepath.Join(t.TempDir(), "library"), tasklog.Open("")
 	m := New(Options{Dir: dir, Engine: f, Images: f, Tasks: tasks, Poll: time.Millisecond, StartTimeout: 50 * time.Millisecond,
-		Answers: func(context.Context, int) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.answered }})
+		Answers: func(context.Context, int, bool) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.answered }})
 	t.Cleanup(m.Close)
 	return m, dir, tasks
 }
@@ -150,16 +161,18 @@ func TestSuggestTakesTheNextFreeNameAndPort(t *testing.T) {
 	}
 }
 
+func got(c *Copy) Copy { x := *c; x.container = ""; return x }
+
 func TestListKnowsInstalledAndOwnApps(t *testing.T) {
 	f := &mac{list: []engine.Workload{
 		{Name: "jellyfin", Image: "jellyfin/jellyfin:latest", Ports: []string{"0.0.0.0:8096->8096/tcp"}, State: engine.StateRunning},
 		{Name: "k-1", App: "uptime-kuma", ComposeProject: "k", Image: kuma, Ports: []string{"0.0.0.0:3005->3001/tcp"}, State: engine.StateStopped},
 	}}
 	m, _, _ := newManager(t, f)
-	if r := row(t, m, "jellyfin"); r.Installed != nil || r.Own == nil || *r.Own != (Copy{Name: "jellyfin", Port: 8096, Running: true}) {
+	if r := row(t, m, "jellyfin"); r.Installed != nil || r.Own == nil || got(r.Own) != (Copy{Name: "jellyfin", Port: 8096, Running: true}) {
 		t.Errorf("%+v", r)
 	}
-	if r := row(t, m, "uptime-kuma"); r.Own != nil || r.Installed == nil || *r.Installed != (Copy{Name: "k", Project: "k", Port: 3005}) {
+	if r := row(t, m, "uptime-kuma"); r.Own != nil || r.Installed == nil || got(r.Installed) != (Copy{Name: "k", Project: "k", Port: 3005}) {
 		t.Errorf("%+v", r)
 	}
 	if err := m.Install(context.Background(), "uptime-kuma", Request{Name: "b", Port: 3009}); err == nil {
@@ -181,7 +194,7 @@ func TestInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(t, "progress", func() bool { j := row(t, m, "uptime-kuma").Job; return j.Done == 100e6 })
-	if j := row(t, m, "uptime-kuma").Job; j.State != StateDownloading || j.Total != apps[1].Size || j.Name != "kuma" || j.Port != 3007 {
+	if j := row(t, m, "uptime-kuma").Job; j.State != StateDownloading || j.Total != 183e6 || j.Name != "kuma" || j.Port != 3007 {
 		t.Fatalf("%+v", j)
 	}
 	if !m.Installing() || notes(dir) != 1 {
@@ -450,5 +463,204 @@ func TestCloseCleansUp(t *testing.T) {
 	}
 	if err := m.Install(context.Background(), "freshrss", Request{Name: "news", Port: 8080}); err == nil {
 		t.Fatal("installs after Close")
+	}
+}
+
+var immich = func() []string {
+	a, _ := find("immich")
+	var out []string
+	for _, p := range a.Parts {
+		out = append(out, p.image)
+	}
+	return out
+}()
+
+func TestSeveralPartsHaveOneProgress(t *testing.T) {
+	a, _ := find("immich")
+	var m *Manager
+	var seen []Job
+	f := &mac{images: immich[:1], answered: true}
+	m, _, _ = newManager(t, f)
+	f.pull = func(_ context.Context, p func(int64, int64)) error {
+		p(10e6, 20e6)
+		seen = append(seen, *m.jobs["immich"])
+		return nil
+	}
+	if err := m.Install(context.Background(), "immich", Request{Name: "photos", Port: 2283}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, "end", func() bool { return !m.Installing() })
+	if f.did("pull "+immich[0]) || len(seen) != 3 || !f.did("up photos") {
+		t.Fatal(f.log)
+	}
+	var before int64
+	for i, j := range seen {
+		p := a.Parts[i+1]
+		if j.Part != i+1 || j.Done != before+10e6 || j.Total != a.size()-a.Parts[0].Size {
+			t.Errorf("%d: %+v", i, j)
+		}
+		before += p.Size
+	}
+}
+
+func TestAFailedPartTakesTheOthersWithIt(t *testing.T) {
+	n := 0
+	f := &mac{images: immich[:1]}
+	f.pull = func(context.Context, func(int64, int64)) error {
+		if n++; n == 2 {
+			return errors.New("unexpected EOF")
+		}
+		return nil
+	}
+	m, dir, _ := newManager(t, f)
+	if err := m.Install(context.Background(), "immich", Request{Name: "photos", Port: 2283}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, "end", func() bool { return !m.Installing() })
+	if f.did("rmi "+immich[0]) || !f.did("rmi "+immich[1]) || !f.did("rmi "+immich[2]) || f.did("up photos") || notes(dir) != 0 {
+		t.Fatal(f.log)
+	}
+}
+
+func TestTheLicenseMustBeAccepted(t *testing.T) {
+	f := &mac{}
+	m, _, _ := newManager(t, f)
+	r := Request{Name: "game", Port: 25565}
+	var ce *engine.ConflictError
+	if err := m.Install(context.Background(), "minecraft", r); !errors.As(err, &ce) || ce.Field != "license" || len(f.log) != 0 {
+		t.Fatal(err, f.log)
+	}
+	r.License = true
+	if err := m.Install(context.Background(), "minecraft", r); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, "end", func() bool { return !m.Installing() }) // it never answers
+	if j := row(t, m, "minecraft").Job; !j.License {
+		t.Errorf("Try again would ask again: %+v", j)
+	}
+}
+
+func TestLoginComesFromTheContainer(t *testing.T) {
+	f := &mac{inspect: `{"Config":{"Env":["A=1","NEXTCLOUD_ADMIN_PASSWORD=ab=cd"]}}`, list: []engine.Workload{
+		{ID: "orbstack/container/c1", App: "nextcloud", ComposeProject: "cloud"},
+		{ID: "orbstack/container/c2", ComposeProject: "cloud"},
+		{ID: "orbstack/container/c3", App: "freshrss"},
+	}}
+	m, _, _ := newManager(t, f)
+	l, err := m.Login(context.Background(), "nextcloud")
+	if err != nil || l != (Login{User: "admin", Password: "ab=cd"}) || !f.did("inspect c1") {
+		t.Fatal(l, err, f.log)
+	}
+	for _, id := range []string{"freshrss", "paperless", "nosuch"} {
+		if _, err := m.Login(context.Background(), id); !errors.Is(err, engine.ErrNotFound) {
+			t.Error(id, err)
+		}
+	}
+	f.inspect = `{"Config":{"Env":["A=1"]}}` // the user took it out
+	if _, err := m.Login(context.Background(), "nextcloud"); !errors.Is(err, engine.ErrNotFound) {
+		t.Error(err)
+	}
+}
+
+// OrbStack accepts connections before the game server listens.
+func TestAGameServerAnswersOnlyWhenItRuns(t *testing.T) {
+	var reply []byte
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			b := make([]byte, 2)
+			if _, _ = io.ReadFull(c, b); b[0] == 0xfe && b[1] == 1 {
+				_, _ = c.Write(reply)
+			}
+			_ = c.Close()
+		}
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	if answers(context.Background(), port, true) {
+		t.Error("a closed connection is no answer")
+	}
+	reply = []byte{0xff, 0, 1}
+	if !answers(context.Background(), port, true) {
+		t.Error("the status was not understood")
+	}
+}
+
+const valkey = "valkey/valkey:9.2.2-alpine"
+
+// Immich and Paperless-ngx share an image. The one that waits must not count on
+// a copy that the clean-up of the other one is about to delete.
+func TestTheNextInstallWaitsForTheCleanUp(t *testing.T) {
+	f := &mac{answered: true}
+	pulls := 0
+	var m *Manager
+	f.pull = func(ctx context.Context, _ func(int64, int64)) error {
+		if pulls++; pulls == 3 { // the database and the cache of Immich are there
+			f.with(func() { f.images = append(f.images, valkey) })
+			m.Cancel("immich")
+			return ctx.Err()
+		}
+		return nil
+	}
+	m, _, _ = newManager(t, f)
+	goOn := make(chan struct{})
+	first := f.pull
+	f.pull = func(ctx context.Context, p func(int64, int64)) error { <-goOn; return first(ctx, p) }
+	if err := m.Install(context.Background(), "immich", Request{Name: "photos", Port: 2283}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, "pull", func() bool { return f.did("pull " + immich[0]) })
+	if err := m.Install(context.Background(), "paperless", Request{Name: "letters", Port: 8000}); err != nil {
+		t.Fatal(err)
+	}
+	close(goOn)
+	wait(t, "end", func() bool { return !m.Installing() })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, l := range f.log {
+		if l == "pull "+valkey {
+			n++
+		}
+	}
+	if n != 2 || !slices.Contains(f.log, "up letters") {
+		t.Fatal(f.log)
+	}
+}
+
+func TestRecoverKeepsAnImageThatAnInstallNeeds(t *testing.T) {
+	f := &mac{}
+	m, dir, _ := newManager(t, f)
+	f.pull = func(ctx context.Context, _ func(int64, int64)) error { <-ctx.Done(); return ctx.Err() }
+	if err := m.Install(context.Background(), "paperless", Request{Name: "letters", Port: 8000}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, "pull", func() bool { return f.did("pull " + valkey) })
+	if err := m.note(unfinished{Install: newInstall(), App: "immich", Project: "photos", Images: []string{valkey, immich[3]}}); err != nil {
+		t.Fatal(err)
+	}
+	m.Recover(context.Background())
+	if f.did("rmi "+valkey) || !f.did("rmi "+immich[3]) || notes(dir) != 1 {
+		t.Fatal(f.log)
+	}
+}
+
+// A backup restored as a copy keeps the label of the app.
+func TestAddressAndLoginBelongToTheSameCopy(t *testing.T) {
+	now := engine.Workload{ID: "orbstack/container/now", App: "nextcloud", ComposeProject: "cloud", State: engine.StateRunning}
+	old := engine.Workload{ID: "orbstack/container/old", App: "nextcloud", ComposeProject: "cloud-copy", State: engine.StateStopped}
+	for _, list := range [][]engine.Workload{{now, old}, {old, now}} {
+		f := &mac{list: list, inspect: `{"Config":{"Env":["NEXTCLOUD_ADMIN_PASSWORD=x"]}}`}
+		m, _, _ := newManager(t, f)
+		if _, err := m.Login(context.Background(), "nextcloud"); err != nil || !f.did("inspect now") || row(t, m, "nextcloud").Installed.Project != "cloud" {
+			t.Errorf("%v %q", err, f.log)
+		}
 	}
 }

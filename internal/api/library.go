@@ -12,6 +12,7 @@ import (
 type Library interface {
 	List(ctx context.Context) (library.List, error)
 	Suggest(ctx context.Context, id string) (library.Suggestion, error)
+	Login(ctx context.Context, id string) (library.Login, error)
 	Install(ctx context.Context, id string, r library.Request) error
 	Cancel(id string)
 	Dismiss(id string) // an install that failed
@@ -39,6 +40,9 @@ func (s *server) libraryRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/library/{id}", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, r, func(ctx context.Context) (any, error) { return l.Suggest(ctx, r.PathValue("id")) })
+	})
+	mux.HandleFunc("GET /api/library/{id}/login", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, r, func(ctx context.Context) (any, error) { return l.Login(ctx, r.PathValue("id")) })
 	})
 	mux.HandleFunc("GET /api/library-folders", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, r, func(ctx context.Context) (any, error) { return library.Folders(ctx, r.URL.Query().Get("path")) })
