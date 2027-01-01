@@ -168,6 +168,8 @@ As of December 2026:
 
 What is planned next (tracked in order of delivery):
 
+- [ ] **Linux devices** such as a Raspberry Pi in the same panel, installed with
+  [one command](docs/linux-devices.md) (comes with 0.9.0)
 - [ ] **Homebrew tap** (`brew install`) and Homebrew update support in the panel
 - [ ] **Native macOS services** (such as Ollama) managed alongside containers
 
@@ -196,6 +198,7 @@ Report security issues privately using [SECURITY.md](SECURITY.md).
 | Guide | Covers |
 | --- | --- |
 | [Headless Mac mini & start at login](docs/headless-setup.md) | `launchd` auto-start, unattended reboot/power settings, `serve` flags, macOS quarantine, building from source |
+| [Linux devices](docs/linux-devices.md) | Raspberry Pi and other Linux computers: install, update, remove, security (comes with 0.9.0) |
 | [Backups & restore](docs/backups.md) | Manual and daily automatic backups, folder selection, restore modes, caveats |
 | [Browser console & `mhb` CLI](docs/console.md) | Host Shell, workload Console login rules, `mhb ls` / `mhb enter`, limits and audit logging |
 | [Updating & rollback](docs/updating.md) | Signed releases, panel Update + Restart flow, `macharbor update --check` and `--rollback` |
