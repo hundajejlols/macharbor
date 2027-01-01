@@ -139,6 +139,25 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	if opts.Auth == nil || opts.Sessions == nil || opts.Limiter == nil {
 		panic("api: Options.Auth, Sessions and Limiter are required")
 	}
+	s := newServer(reg, opts)
+	mux := http.NewServeMux()
+	s.authRoutes(mux)
+	s.routes(mux)
+	s.vmRoutes(mux)
+	s.backupRoutes(mux)
+	s.firstRunRoutes(mux)
+	s.programRoutes(mux)
+	s.libraryRoutes(mux)
+	s.serverSetupRoutes(mux)
+	s.restartRoutes(mux)
+	s.settingsRoutes(mux)
+	mux.HandleFunc("/api/", apiNotFound)
+	mux.HandleFunc("/", staticHandler(s.opts.Static))
+	return securityHeaders(s.requireAuth(mux))
+}
+
+// newServer fills in the defaults.
+func newServer(reg *engine.Registry, opts Options) *server {
 	if opts.Version == "" {
 		opts.Version = "dev"
 	}
@@ -205,31 +224,21 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 		}
 	}
 	s := &server{
+		valid:          func(token string) bool { return opts.Sessions.Valid(token) },
 		reg:            reg,
 		opts:           opts,
 		bcryptSem:      make(chan struct{}, maxConcurrentLogins),
 		displayTickets: newDisplayTicketStore(displayTicketTTL, time.Now),
 	}
 	s.idle.Store(int64(opts.ConsoleIdle))
-	mux := http.NewServeMux()
-	s.authRoutes(mux)
-	s.routes(mux)
-	s.vmRoutes(mux)
-	s.backupRoutes(mux)
-	s.firstRunRoutes(mux)
-	s.programRoutes(mux)
-	s.libraryRoutes(mux)
-	s.serverSetupRoutes(mux)
-	s.restartRoutes(mux)
-	s.settingsRoutes(mux)
-	mux.HandleFunc("/api/", apiNotFound)
-	mux.HandleFunc("/", staticHandler(opts.Static))
-	return securityHeaders(s.requireAuth(mux))
+	return s
 }
 
 const maxConcurrentLogins = 4
 
 type server struct {
+	valid          func(token string) bool // is a login still good
+	device         bool                    // see NewDevice
 	reg            *engine.Registry
 	opts           Options
 	bcryptSem      chan struct{}

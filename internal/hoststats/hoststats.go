@@ -4,6 +4,7 @@ package hoststats
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -53,7 +54,13 @@ func NewSampler() *Sampler {
 	return &Sampler{now: time.Now, netCounters: osNetCounters}
 }
 
-// osNetCounters sums byte counters of all interfaces except loopback.
+// virtual reports an interface whose traffic another one counts too: loopback
+// and the ones that Docker makes on Linux.
+func virtual(name string) bool {
+	return name == "lo0" || name == "lo" || strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "docker")
+}
+
+// osNetCounters sums byte counters of all real interfaces.
 func osNetCounters(ctx context.Context) (uint64, uint64, error) {
 	ios, err := net.IOCountersWithContext(ctx, true)
 	if err != nil {
@@ -61,7 +68,7 @@ func osNetCounters(ctx context.Context) (uint64, uint64, error) {
 	}
 	var rx, tx uint64
 	for _, io := range ios {
-		if io.Name == "lo0" || io.Name == "lo" {
+		if virtual(io.Name) {
 			continue
 		}
 		rx += io.BytesRecv

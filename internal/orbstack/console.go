@@ -27,7 +27,7 @@ const guestKiller = `S=$1; for sig in HUP KILL; do for p in /proc/[0-9]*; do rea
 
 // Console implements engine.Consoler.
 func (p *Provider) Console(id string) (engine.ConsoleSpec, error) {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return engine.ConsoleSpec{}, err
 	}
@@ -36,7 +36,7 @@ func (p *Provider) Console(id string) (engine.ConsoleSpec, error) {
 		return engine.ConsoleSpec{Argv: []string{p.m.bin(), "run", "-m", native, "sh", "-c", machineShell}}, nil
 	case engine.KindContainer:
 		return engine.ConsoleSpec{
-			Argv:      append([]string{p.c.bin()}, dockerArgs("exec", "-it", "-e", "TERM=xterm-256color", native, "sh", "-c", containerShell)...),
+			Argv:      append([]string{p.c.bin()}, p.c.dockerArgs("exec", "-it", "-e", "TERM=xterm-256color", native, "sh", "-c", containerShell)...),
 			PIDMarker: true,
 			Env:       []string{"DOCKER_CLI_HINTS=false"},
 			Cleanup: func(ctx context.Context, pid string) error {
@@ -50,9 +50,9 @@ func (p *Provider) Console(id string) (engine.ConsoleSpec, error) {
 // EnterSpec returns an interactive console spec for direct terminal entry,
 // omitting the web console's OSC PID marker and guest process cleanup.
 func (p *Provider) EnterSpec(id string) (engine.ConsoleSpec, error) {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
-		if parts := strings.SplitN(id, "/", 3); len(parts) == 3 && parts[0] == EngineName && engine.Kind(parts[1]) == engine.KindVM && parts[2] != "" {
+		if parts := strings.SplitN(id, "/", 3); len(parts) == 3 && parts[0] == p.Name() && engine.Kind(parts[1]) == engine.KindVM && parts[2] != "" {
 			return engine.ConsoleSpec{}, engine.ErrUnsupported
 		}
 		return engine.ConsoleSpec{}, err
@@ -60,7 +60,7 @@ func (p *Provider) EnterSpec(id string) (engine.ConsoleSpec, error) {
 	switch k {
 	case engine.KindContainer:
 		return engine.ConsoleSpec{
-			Argv: append([]string{p.c.bin()}, dockerArgs("exec", "-it", native, "sh", "-c", enterContainerShell)...),
+			Argv: append([]string{p.c.bin()}, p.c.dockerArgs("exec", "-it", native, "sh", "-c", enterContainerShell)...),
 			Env:  []string{"DOCKER_CLI_HINTS=false"},
 		}, nil
 	case engine.KindMachine:
@@ -74,7 +74,7 @@ func (p *Provider) EnterSpec(id string) (engine.ConsoleSpec, error) {
 // LoginConsole implements engine.LoginConsoler: machines start the guest's
 // own login program; containers have none.
 func (p *Provider) LoginConsole(id string) (engine.ConsoleSpec, error) {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return engine.ConsoleSpec{}, err
 	}
@@ -86,7 +86,7 @@ func (p *Provider) LoginConsole(id string) (engine.ConsoleSpec, error) {
 
 // HasUser implements engine.LoginConsoler.
 func (p *Provider) HasUser(ctx context.Context, id, user string) (bool, error) {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return false, err
 	}
@@ -119,7 +119,7 @@ func (p *Provider) cleanupContainer(ctx context.Context, name, pid string) error
 
 // CheckLoginSafe implements engine.LoginConsoler.
 func (p *Provider) CheckLoginSafe(ctx context.Context, id string) error {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func (p *Provider) CheckLoginSafe(ctx context.Context, id string) error {
 // SetUserPassword implements engine.LoginConsoler: it sets the Linux password
 // of an existing machine user through chpasswd on stdin.
 func (p *Provider) SetUserPassword(ctx context.Context, id, user, password string) error {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return err
 	}

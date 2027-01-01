@@ -14,8 +14,12 @@ import (
 	"github.com/hundajejlols/macharbor/internal/execx"
 )
 
-func portConflict(port string) error {
-	return &engine.ConflictError{Field: "ports", Detail: fmt.Sprintf("Something on this Mac already uses port %s. Choose another one.", port)}
+func (p *Provider) portConflict(port string) error {
+	where := "this Mac"
+	if p.c.Plain {
+		where = "this device"
+	}
+	return &engine.ConflictError{Field: "ports", Detail: fmt.Sprintf("Something on %s already uses port %s. Choose another one.", where, port)}
 }
 
 // checkPorts refuses published ports ("[ip:]host:container[/proto]") that are in
@@ -36,7 +40,7 @@ func (p *Provider) checkPorts(ports []string) error {
 			host = ":" + host
 		}
 		if p.portTaken(proto, host) {
-			return portConflict(host[strings.LastIndex(host, ":")+1:])
+			return p.portConflict(host[strings.LastIndex(host, ":")+1:])
 		}
 	}
 	return nil
@@ -71,14 +75,23 @@ var allocatedRe = regexp.MustCompile(`Bind for \S+:(\d+) failed: port is already
 
 // portError names the port when docker could not start a container because
 // another container has it; other errors stay as they are.
-func portError(err error) error {
+func (p *Provider) portError(err error) error {
 	var ee *execx.ExitError
 	if errors.As(err, &ee) {
 		if m := allocatedRe.FindStringSubmatch(ee.Stderr); m != nil {
-			return portConflict(m[1])
+			return p.portConflict(m[1])
 		}
 	}
 	return err
+}
+
+// hostFolder prepares the folder of a volume. On a device "~" would be the home
+// of the service, which nobody means.
+func (p *Provider) hostFolder(volume string) (string, error) {
+	if p.c.Plain && strings.HasPrefix(volume, "~") {
+		return "", invalid("write the whole path of the folder, for example /srv/photos")
+	}
+	return expandHome(volume)
 }
 
 // expandHome replaces a leading "~/" of a volume: docker knows no "~".

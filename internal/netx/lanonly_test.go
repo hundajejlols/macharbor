@@ -221,3 +221,14 @@ func TestLANOnlyFollowsTheChoice(t *testing.T) {
 		}
 	}
 }
+
+func TestIsLocalPeer(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"10.0.0.5:1234": true, "127.0.0.1:1": true, "[fe80::1%en0]:1": true,
+		"192.0.2.7:1": false, "100.64.0.1:1": false, "": false,
+	} {
+		if got := IsLocalPeer(addr, nil); got != want {
+			t.Errorf("%s: %v", addr, got)
+		}
+	}
+}

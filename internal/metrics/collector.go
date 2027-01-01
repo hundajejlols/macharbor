@@ -41,6 +41,8 @@ type Collector struct {
 	Registry WorkloadSource
 	// Path is the file the store is saved to; empty disables saving.
 	Path string
+	// SaveEvery defaults to SaveInterval.
+	SaveEvery time.Duration
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// NewTicker defaults to a time.Ticker; the returned func stops it.
@@ -135,6 +137,9 @@ func (c *Collector) Run(ctx context.Context) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
+	if c.SaveEvery <= 0 {
+		c.SaveEvery = SaveInterval
+	}
 	if c.NewTicker == nil {
 		c.NewTicker = realTicker
 	}
@@ -165,7 +170,7 @@ func (c *Collector) Run(ctx context.Context) {
 	loops := []func(){
 		loop(HostInterval, c.sampleHost),
 		loop(WorkloadsInterval, c.sampleWorkloads),
-		loop(SaveInterval, periodic),
+		loop(c.SaveEvery, periodic),
 	}
 	var wg sync.WaitGroup
 	for _, l := range loops {

@@ -331,6 +331,14 @@ func (c *consoleLoginReq) validate() error {
 	return consolelogin.ValidatePassword(c.Password)
 }
 
+// checkConsole also refuses a console login on a device: the panel keeps it.
+func (s *server) checkConsole(c *consoleLoginReq) error {
+	if s.device && c != nil {
+		return engine.Invalid("the panel keeps console logins")
+	}
+	return c.validate()
+}
+
 const machineEngine = "orbstack"
 
 func (s *server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
@@ -345,7 +353,7 @@ func (s *server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := body.Console.validate(); err != nil {
+	if err := s.checkConsole(body.Console); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -396,7 +404,7 @@ func (s *server) handleCreateCompose(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := body.Console.validate(); err != nil {
+	if err := s.checkConsole(body.Console); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -431,7 +439,7 @@ func (s *server) handleCreateMachine(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := body.Console.validate(); err != nil {
+	if err := s.checkConsole(body.Console); err != nil {
 		writeError(w, err)
 		return
 	}

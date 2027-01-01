@@ -346,7 +346,7 @@ loop:
 			code, reason = closeIdle, "Idle timeout"
 			break loop
 		case <-check.C:
-			if !s.opts.Sessions.Valid(token) {
+			if !s.valid(token) {
 				code, reason = closeLoggedOut, "Logged out"
 				break loop
 			}

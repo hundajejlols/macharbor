@@ -26,6 +26,7 @@ const (
 	loginVM      = "vm"      // the virtual machine's own login
 	loginConsole = "console" // MacHarbor prompt, stored console credentials
 	loginPanel   = "panel"   // MacHarbor prompt, panel account
+	loginNone    = "none"
 )
 
 const (
@@ -90,6 +91,9 @@ type loginPlan struct {
 // planLogin picks the login method for wl. For a Linux login it replaces
 // *spec with the provider's login console.
 func (s *server) planLogin(ctx context.Context, p engine.Provider, wl engine.Workload, spec *engine.ConsoleSpec) loginPlan {
+	if s.device {
+		return loginPlan{method: loginNone} // the panel has asked
+	}
 	logins := s.opts.ConsoleLogins
 	switch wl.Kind {
 	case engine.KindMachine:
@@ -214,7 +218,7 @@ func (s *server) watchPrompt(r *http.Request, connCtx context.Context, token str
 				w.end(closeIdle, "Idle timeout")
 				return
 			case <-check.C:
-				if !s.opts.Sessions.Valid(token) {
+				if !s.valid(token) {
 					w.end(closeLoggedOut, "Logged out")
 					return
 				}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -352,5 +353,19 @@ func TestForgetBlocksEarlierSnapshot(t *testing.T) {
 	st.AddSnapshot("k", started, time.Now(), map[string]float64{"cpu": 1})
 	if _, ok := st.Query("k", RangeHour, time.Now()); !ok {
 		t.Fatal("tombstone not pruned")
+	}
+}
+
+func TestCollectorSavesAsOftenAsAsked(t *testing.T) {
+	var got []time.Duration
+	c := &Collector{
+		Store: NewStore(), Host: newRig(t).host, Registry: newRig(t).reg, SaveEvery: 15 * time.Minute,
+		NewTicker: func(d time.Duration) (<-chan time.Time, func()) { got = append(got, d); return nil, func() {} },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c.Run(ctx)
+	if !slices.Equal(got, []time.Duration{HostInterval, WorkloadsInterval, 15 * time.Minute}) {
+		t.Error(got)
 	}
 }

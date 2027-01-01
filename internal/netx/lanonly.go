@@ -52,6 +52,13 @@ func IsTailscalePeer(remoteAddr string) bool {
 	return ok && isTailscale(ip)
 }
 
+// IsLocalPeer reports whether remoteAddr ("ip:port") is on a local network; see
+// LANOnly for local.
+func IsLocalPeer(remoteAddr string, local func() []netip.Prefix) bool {
+	ip, ok := parsePeer(remoteAddr)
+	return ok && isLAN(ip, local)
+}
+
 func parsePeer(remoteAddr string) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {

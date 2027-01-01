@@ -34,7 +34,7 @@ func (p *Provider) ProjectContainers(ctx context.Context, project string) ([]str
 	var ids []string
 	for _, r := range rows {
 		if parseLabels(r.Labels)["com.docker.compose.project"] == project {
-			ids = append(ids, EngineName+"/"+string(engine.KindContainer)+"/"+r.ID)
+			ids = append(ids, p.Name()+"/"+string(engine.KindContainer)+"/"+r.ID)
 		}
 	}
 	if len(ids) == 0 {
@@ -98,7 +98,7 @@ func (p *Provider) HasProjectFile(project string) bool {
 	return err == nil
 }
 
-// PortTaken reports whether a program of this Mac uses the TCP port.
+// PortTaken reports whether a program of this computer uses the TCP port.
 func (p *Provider) PortTaken(port int) bool { return p.portTaken("tcp", ":"+strconv.Itoa(port)) }
 
 const detailsFormat = `{"created":{{json .Created}},"started":{{json .State.StartedAt}},"running":{{json .State.Running}},"mounts":{{json .Mounts}}}`
@@ -107,7 +107,7 @@ const detailsFormat = `{"created":{{json .Created}},"started":{{json .State.Star
 func (p *Provider) Details(ctx context.Context, ids []string) (engine.Details, error) {
 	args := []string{"inspect", "--type", "container", "--format", detailsFormat}
 	for _, id := range ids {
-		kind, native, err := route(id)
+		kind, native, err := p.route(id)
 		if err != nil {
 			return engine.Details{}, err
 		}

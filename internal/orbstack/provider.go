@@ -49,15 +49,31 @@ func New(r execx.Runner, dockerBin, orbBin, composeDir string) *Provider {
 	}
 }
 
+// NewDocker builds a Provider for the Docker of a Linux device. It has no Linux
+// machines.
+func NewDocker(r execx.Runner, dockerBin, composeDir string) *Provider {
+	p := New(r, dockerBin, "", composeDir)
+	p.c.Plain, p.m = true, nil
+	return p
+}
+
 // Machines gives access to the Linux machines, for backups.
 func (p *Provider) Machines() *Machines { return p.m }
 
-func (p *Provider) Name() string { return EngineName }
+func (p *Provider) Name() string { return p.c.engine() }
 
-func (p *Provider) Distros() []string { return append([]string(nil), distros...) }
+func (p *Provider) Distros() []string {
+	if p.m == nil {
+		return nil
+	}
+	return append([]string(nil), distros...)
+}
 
-// Status reports whether OrbStack is running and usable.
+// Status reports whether the engine is running and usable.
 func (p *Provider) Status(ctx context.Context) engine.EngineStatus {
+	if p.c.Plain {
+		return p.dockerStatus(ctx)
+	}
 	s := engine.EngineStatus{Engine: EngineName}
 	out, err := p.r.Run(ctx, p.orbBin, "status")
 	if ctx.Err() != nil {
@@ -81,12 +97,34 @@ func (p *Provider) Status(ctx context.Context) engine.EngineStatus {
 	return s
 }
 
+func (p *Provider) dockerStatus(ctx context.Context) engine.EngineStatus {
+	s := engine.EngineStatus{Engine: DockerName}
+	_, err := p.c.run(ctx, "version", "--format", "{{.Server.Version}}")
+	var ee *execx.ExitError
+	switch {
+	case ctx.Err() != nil:
+		s.Reason = "Timed out waiting for Docker"
+	case err == nil:
+		s.Available = true
+	case errors.Is(err, exec.ErrNotFound):
+		s.Reason = "Docker is not installed"
+	case errors.As(err, &ee) && strings.Contains(ee.Stderr, "permission denied"):
+		s.Reason = "No permission to use Docker"
+	default:
+		s.Reason = "Docker is not running"
+	}
+	return s
+}
+
 // List returns containers and machines. Callers gate it on Status (see
 // engine.Registry.Snapshot), so it does not check availability again.
 func (p *Provider) List(ctx context.Context) ([]engine.Workload, error) {
 	cs, err := p.c.List(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if p.m == nil {
+		return cs, nil
 	}
 	ms, err := p.m.List(ctx)
 	if err != nil {
@@ -96,15 +134,15 @@ func (p *Provider) List(ctx context.Context) ([]engine.Workload, error) {
 }
 
 // route splits a full workload ID into its kind and native ID.
-func route(id string) (engine.Kind, string, error) {
+func (p *Provider) route(id string) (engine.Kind, string, error) {
 	parts := strings.SplitN(id, "/", 3)
-	if len(parts) != 3 || parts[0] != EngineName || parts[2] == "" {
+	if len(parts) != 3 || parts[0] != p.Name() || parts[2] == "" {
 		return "", "", fmt.Errorf("%w: %q", engine.ErrNotFound, id)
 	}
 	k := engine.Kind(parts[1])
 	switch {
 	case k == engine.KindContainer && containerRefRe.MatchString(parts[2]):
-	case k == engine.KindMachine && nameRe.MatchString(parts[2]):
+	case k == engine.KindMachine && p.m != nil && nameRe.MatchString(parts[2]):
 	default:
 		return "", "", fmt.Errorf("%w: %q", engine.ErrNotFound, id)
 	}
@@ -112,7 +150,7 @@ func route(id string) (engine.Kind, string, error) {
 }
 
 func (p *Provider) do(id string, cf func(string) error, mf func(string) error) error {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return err
 	}
@@ -139,7 +177,7 @@ func (p *Provider) Remove(ctx context.Context, id string) error {
 }
 
 func (p *Provider) Logs(ctx context.Context, id string, tail int) ([]byte, error) {
-	k, native, err := route(id)
+	k, native, err := p.route(id)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +226,7 @@ func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) 
 		args = append(args, "-e", k+"="+s.Env[k])
 	}
 	for _, v := range s.Volumes {
-		v, err := expandHome(v)
+		v, err := p.hostFolder(v)
 		if err != nil {
 			return "", err
 		}
@@ -209,9 +247,9 @@ func (p *Provider) CreateContainer(ctx context.Context, s engine.ContainerSpec) 
 		if rerr := p.c.Remove(rctx, id); rerr != nil {
 			slog.Error("remove a container that did not start", "container", s.Name, "err", rerr)
 		}
-		return "", portError(err)
+		return "", p.portError(err)
 	}
-	return EngineName + "/" + string(engine.KindContainer) + "/" + id, nil
+	return p.Name() + "/" + string(engine.KindContainer) + "/" + id, nil
 }
 
 func (p *Provider) composeFile(project string) (dir, path string) {
@@ -357,6 +395,9 @@ func writeNewFile(path string, data []byte) error {
 // The machine gets a default Linux user with the given password, so the
 // console can run the guest's own login.
 func (p *Provider) CreateMachine(ctx context.Context, distro, name, user, password string) error {
+	if p.m == nil {
+		return engine.ErrUnsupported
+	}
 	ok := false
 	for _, d := range distros {
 		ok = ok || d == distro

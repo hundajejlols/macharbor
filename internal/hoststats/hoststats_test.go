@@ -95,3 +95,11 @@ func TestSampleMinWindowCaches(t *testing.T) {
 		t.Fatalf("calls %d", calls)
 	}
 }
+
+func TestVirtualInterfacesAreNotCountedTwice(t *testing.T) {
+	for name, want := range map[string]bool{"lo": true, "lo0": true, "docker0": true, "br-1a2b": true, "veth12": true, "eth0": false, "en0": false, "wlan0": false, "bridge100": false} {
+		if virtual(name) != want {
+			t.Error(name)
+		}
+	}
+}

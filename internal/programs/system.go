@@ -25,10 +25,10 @@ import (
 func Mac() System {
 	home, _ := os.UserHomeDir()
 	arch := "amd64"
-	if v, err := syscall.SysctlUint32("hw.optional.arm64"); err == nil && v == 1 { // also when Rosetta runs us
+	arm, version := macFacts()
+	if arm {
 		arch = "arm64"
 	}
-	version, _ := syscall.Sysctl("kern.osproductversion")
 	major, _, _ := strings.Cut(version, ".")
 	macOS, _ := strconv.Atoi(major)
 	return System{

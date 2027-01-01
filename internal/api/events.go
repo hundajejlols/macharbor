@@ -160,7 +160,7 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-checkT.C:
-			if !s.opts.Sessions.Valid(token) {
+			if !s.valid(token) {
 				return // logged out or expired; the browser's retry gets 401
 			}
 		}

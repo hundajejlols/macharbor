@@ -17,8 +17,11 @@ import (
 	"github.com/hundajejlols/macharbor/internal/execx"
 )
 
-// EngineName identifies OrbStack workloads.
-const EngineName = "orbstack"
+// EngineName identifies OrbStack workloads, DockerName those of plain Docker.
+const (
+	EngineName = "orbstack"
+	DockerName = "docker"
+)
 
 // AppLabel names the entry of the app library that a container came from.
 const AppLabel = "macharbor.app"
@@ -29,6 +32,8 @@ const jsonFormat = "{{json .}}"
 type Containers struct {
 	R   execx.Runner
 	Bin string // docker binary, default "docker"
+	// Plain is set for the Docker of a Linux device instead of OrbStack.
+	Plain bool
 
 	mu        sync.Mutex
 	published map[string][]string // container ID -> its port settings
@@ -62,13 +67,25 @@ func (c *Containers) bin() string {
 // Docker Desktop's desktop-linux) is the current one.
 const dockerContext = "orbstack"
 
+// engine is the name of the engine in the IDs of its containers.
+func (c *Containers) engine() string {
+	if c.Plain {
+		return DockerName
+	}
+	return EngineName
+}
+
 // dockerArgs prefixes args with the global flags selecting OrbStack's engine.
-func dockerArgs(args ...string) []string {
+// A Linux device has only one engine.
+func (c *Containers) dockerArgs(args ...string) []string {
+	if c.Plain {
+		return args
+	}
 	return append([]string{"--context", dockerContext}, args...)
 }
 
 func (c *Containers) run(ctx context.Context, args ...string) ([]byte, error) {
-	out, err := c.R.Run(ctx, c.bin(), dockerArgs(args...)...)
+	out, err := c.R.Run(ctx, c.bin(), c.dockerArgs(args...)...)
 	if err != nil {
 		return out, fmt.Errorf("docker %s: %w", strings.Join(redactEnv(args), " "), err)
 	}
@@ -123,10 +140,10 @@ func (c *Containers) list(ctx context.Context) ([]engine.Workload, error) {
 			continue
 		}
 		w := engine.Workload{
-			ID:             EngineName + "/" + string(engine.KindContainer) + "/" + r.ID,
+			ID:             c.engine() + "/" + string(engine.KindContainer) + "/" + r.ID,
 			Name:           r.Names,
 			Kind:           engine.KindContainer,
-			Engine:         EngineName,
+			Engine:         c.engine(),
 			State:          mapState(r.State),
 			Image:          r.Image,
 			ComposeProject: labels["com.docker.compose.project"],
@@ -291,7 +308,7 @@ func (c *Containers) Logs(ctx context.Context, id string, tail int) ([]byte, err
 	// docker logs replays the container's stderr onto its own stderr, so
 	// both streams are needed.
 	args := []string{"logs", "--tail", strconv.Itoa(tail), "--timestamps", id}
-	out, err := c.R.RunCombined(ctx, c.bin(), dockerArgs(args...)...)
+	out, err := c.R.RunCombined(ctx, c.bin(), c.dockerArgs(args...)...)
 	if err != nil {
 		return out, fmt.Errorf("docker %s: %w", strings.Join(args, " "), err)
 	}
