@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -146,6 +147,12 @@ func deviceError(err error, name, address string) error {
 		return answer{code: http.StatusBadGateway, msg: "Another device answers at " + address + ", or this one was paired again.", field: "address"}
 	case errors.Is(err, devices.ErrRefused):
 		return answer{code: http.StatusBadGateway, msg: name + " does not accept this Mac any more. Add it again with a new code."}
+	case devices.Blocked(err):
+		a := answer{code: http.StatusBadGateway, msg: "macOS does not let MacHarbor reach " + cmp.Or(address, name) + ". Choose Allow on the Mac’s own screen, or turn on macharbor in System Settings, Privacy & Security, Local Network. Then try again."}
+		if address != "" {
+			a.field = "address"
+		}
+		return a
 	case errors.Is(err, devices.ErrNoAnswer) && address != "":
 		return answer{code: http.StatusBadGateway, msg: "No answer from " + address + ". Check the address, and that the device is on and on the same network as this Mac.", field: "address"}
 	case errors.Is(err, devices.ErrNoAnswer):

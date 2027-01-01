@@ -5,12 +5,16 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -297,5 +301,20 @@ func TestSlowDeviceIsNotCalledDead(t *testing.T) {
 	rec := e.do("POST", "/api/devices/"+e.id+"/workloads/"+deviceBox+"/stop", "")
 	if rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), "has not finished in time") {
 		t.Fatal(rec.Code, rec.Body)
+	}
+}
+
+// macOS refuses a program without the permission for the local network at once,
+// with this error. A device that is off gives a timeout.
+func TestBlockedByMacOS(t *testing.T) {
+	err := devices.Explain(&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)})
+	for _, address := range []string{"", "192.0.2.24"} {
+		var a answer
+		if !errors.As(deviceError(err, "pi", address), &a) || !strings.Contains(a.msg, "Local Network") {
+			t.Errorf("%q: %+v", address, a)
+		}
+	}
+	if a := deviceError(devices.Explain(os.ErrDeadlineExceeded), "pi", "192.0.2.24").(answer); !strings.Contains(a.msg, "No answer") {
+		t.Error(a.msg)
 	}
 }

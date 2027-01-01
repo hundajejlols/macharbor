@@ -60,6 +60,8 @@ export const deviceGone = (d) => !!d && (d.link !== 'online' || d.engines.some((
 // pair or ''.
 export function deviceBanner(d) {
   const { name } = d;
+  if (d.link === 'offline' && d.blocked)
+    return { title: `macOS does not let MacHarbor reach ${name}.`, text: 'On this Mac, turn on macharbor in System Settings, Privacy & Security, Local Network. Then try again.', action: 'retry' };
   if (d.link === 'offline') return { title: `${name} does not answer.`, text: 'Check that it has power and is on your network. Apps on it may still be running.', action: 'retry' };
   if (d.link === 'refused')
     return { title: `${name} does not accept this Mac any more.`, text: 'It was unpaired, or another device has its address now. Run sudo macharbor-agent pair on it and add it again.', action: 'pair' };

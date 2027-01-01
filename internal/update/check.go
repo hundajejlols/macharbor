@@ -167,6 +167,9 @@ func (c *Checker) checkOnce(ctx context.Context) error {
 	if err != nil {
 		slog.Debug("update check failed", "err", err)
 	} else {
+		if rel.Notes == "" && rel.Tag == st.Latest {
+			rel.Notes = st.Notes // known from before, see latestFromPage
+		}
 		st.Latest, st.Notes, st.URL = rel.Tag, rel.Notes, rel.URL
 	}
 	c.mu.Lock()

@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -65,6 +66,7 @@ type State struct {
 	Address string     `json:"address"` // without the port, unless it is another one
 	Link    Link       `json:"link"`
 	Since   *time.Time `json:"since,omitempty"` // not online since
+	Blocked bool       `json:"blocked"`         // see func Blocked
 	Info    *Info      `json:"info,omitempty"`
 	// The last known list, and when it came; nil when there is none yet.
 	Engines   []engine.EngineStatus `json:"engines"`
@@ -589,6 +591,10 @@ func do(ctx context.Context, c *http.Client, addr, method, path string, header h
 	}
 	return resp, nil
 }
+
+// Blocked says if macOS refused the connection: a program needs a permission
+// for the local network. A device that is off does not answer at all instead.
+func Blocked(err error) bool { return errors.Is(err, syscall.EHOSTUNREACH) }
 
 // Explain adds ErrRefused or ErrNoAnswer to an error of a connection.
 func Explain(err error) error {

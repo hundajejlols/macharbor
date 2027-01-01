@@ -38,6 +38,7 @@ func (m *Manager) follow(ctx context.Context, d *device) {
 		}
 		first := false
 		m.update(d, func(s *State) {
+			s.Blocked = Blocked(err)
 			if first = s.Link != link; !first {
 				return
 			}
@@ -83,7 +84,7 @@ func (m *Manager) listen(ctx context.Context, d *device) error {
 		return fmt.Errorf("the device answered with status %d", resp.StatusCode)
 	}
 	docker := info.Docker.Available
-	m.update(d, func(s *State) { s.Link, s.Since, s.Info = Online, nil, &info })
+	m.update(d, func(s *State) { s.Link, s.Since, s.Blocked, s.Info = Online, nil, false, &info })
 
 	var asked time.Time
 	lines := bufio.NewScanner(resp.Body)

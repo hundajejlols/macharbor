@@ -25,6 +25,10 @@ The script checks the signature of the release before it installs the service. A
 the end it shows an address and a code. In the panel choose **Add device** and
 enter both. The code works once, for 10 minutes.
 
+The first time, macOS asks on the Mac's own screen if MacHarbor may find devices on
+your local network. Choose **Allow**. If the panel cannot reach the device, check
+**System Settings > Privacy & Security > Local Network** and turn on **macharbor**.
+
 ## In the panel
 
 - The device and its apps are in the list on the left, under the Mac.

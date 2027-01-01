@@ -199,6 +199,7 @@ type Manager struct {
 	mu          sync.Mutex
 	jobs        map[string]*job
 	running     bool
+	finished    int                // jobs that are over, see Apply
 	closeWindow context.CancelFunc // not nil while the password window is open
 	window      []*job             // what it is for
 
@@ -311,6 +312,9 @@ func isPlain(r rune) bool {
 
 // Apply starts to change items. What is set already or on its way is left alone.
 func (m *Manager) Apply(ctx context.Context, ids []string) error {
+	m.mu.Lock()
+	before := m.finished
+	m.mu.Unlock()
 	facts := m.read(true)
 	for _, id := range ids {
 		if _, ok := find(id); !ok {
@@ -321,6 +325,12 @@ func (m *Manager) Apply(ctx context.Context, ids []string) error {
 		}
 	}
 	m.mu.Lock()
+	for m.finished != before { // what was read may be older than the change
+		before = m.finished
+		m.mu.Unlock()
+		facts = m.read(true)
+		m.mu.Lock()
+	}
 	defer m.mu.Unlock()
 	if m.ctx.Err() != nil {
 		return errors.New("MacHarbor is stopping")
@@ -532,6 +542,9 @@ func (m *Manager) reachedLocked(j *job) {
 
 func (m *Manager) setLocked(j *job, state, why string) {
 	j.state, j.why = state, why
+	if !j.moving() {
+		m.finished++
+	}
 	switch state {
 	case StateApplying, StateNeeds:
 		if j.task == nil && m.opts.Tasks != nil {

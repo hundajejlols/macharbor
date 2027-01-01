@@ -6,6 +6,10 @@ things.
 
 ## [Unreleased]
 
+- **Add device** says when macOS does not let MacHarbor reach your local network, and where to allow it,
+  instead of "No answer".
+- **The update check** works also when GitHub limits requests from your internet address.
+
 ## [0.9.0] - 2027-01-01
 
 Linux devices: manage the containers of a Raspberry Pi from the panel on your Mac. Use **Update** in

@@ -103,6 +103,7 @@ describe('a device', () => {
     expect(deviceTag(pi())).toBe('');
     expect(deviceTag(pi({ link: 'offline' }))).toBe('Offline');
     expect(deviceBanner(pi({ link: 'offline' })).action).toBe('retry');
+    expect(deviceBanner(pi({ link: 'offline', blocked: true })).text).toContain('Local Network');
     expect(deviceBanner(pi({ link: 'refused' })).action).toBe('pair');
     expect(deviceBanner(pi({ link: 'connecting' }))).toBe(null);
     const down = pi({ engines: [{ engine: 'docker', available: false, reason: 'Docker is not running' }] });

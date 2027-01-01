@@ -104,6 +104,7 @@
         <FieldError id="dev-code-e" text={error.field === 'code' ? error.text : ''} />
         <p class="hint" id="dev-code-h">16 letters and numbers. To get a new code, run <span class="mono">sudo macharbor-agent pair</span> on the device.</p>
       </div>
+      <p class="hint">The first time, macOS asks on the Mac’s own screen if MacHarbor may find devices on your local network. Choose Allow.</p>
       {#if error.text && !error.field}<p class="alert" role="alert">{error.text}</p>{/if}
       <div class="row">
         <button class="btn btn-primary" type="submit" disabled={busy}>{#if busy}<span class="spinner" aria-hidden="true"></span>Connecting…{:else}Connect{/if}</button>
