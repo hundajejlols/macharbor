@@ -68,3 +68,27 @@ jobs:
             CGO_ENABLED=0 GOARCH=$arch go build -o "$RUNNER_TEMP/macharbor-$arch" ./cmd/macharbor
           done
           tools/codesign/test.sh "$RUNNER_TEMP/macharbor-arm64" "$RUNNER_TEMP/macharbor-amd64"
+
+  # The service for Linux devices: its packages, then its installer on a real
+  # system with systemd and Docker.
+  linux:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Vet and tests
+        run: |
+          go vet ./cmd/macharbor-agent
+          go test ./cmd/macharbor-agent ./internal/devlink ./internal/orbstack \
+            ./internal/hoststats ./internal/metrics ./internal/netx ./internal/tasklog
+      - name: Installer
+        run: |
+          shellcheck deploy/linux/*.sh
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/macharbor-agent" ./cmd/macharbor-agent
+          sudo deploy/linux/test.sh "$RUNNER_TEMP/macharbor-agent"
