@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/api"
+	"github.com/hundajejlols/macharbor/internal/devices"
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 )
@@ -22,7 +23,7 @@ func info(ctx context.Context, r execx.Runner, docker engine.Provider) api.Devic
 	_, err := os.Stat("/boot/dietpi")
 	name, _ := os.Hostname()
 	d := api.DeviceInfo{
-		Protocol: api.DeviceProtocol, Version: version, Name: name, Arch: runtime.GOARCH,
+		Protocol: devices.Protocol, Version: version, Name: name, Arch: runtime.GOARCH,
 		System: systemName(release, err == nil), Docker: docker.Status(ctx),
 	}
 	d.MemoryMeasured = d.Docker.Available && memoryMeasured(ctx, r, "docker")

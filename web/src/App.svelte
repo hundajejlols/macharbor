@@ -5,22 +5,25 @@
   import WorkloadList from './components/WorkloadList.svelte';
   import TaskBar from './components/TaskBar.svelte';
   import TopBar from './components/TopBar.svelte';
+  import { deviceHref } from './lib/devices.js';
   import { dismissable } from './lib/dismiss.js';
   import { api, events } from './lib/api.js';
   import { backups, closeBackup, unwatchBackups, watchBackups } from './lib/backups.svelte.js';
   import { finishedApps } from './lib/library.js';
-  import { live, refresh, reset, start } from './lib/live.svelte.js';
+  import { deviceOf, live, refresh, reset, start } from './lib/live.svelte.js';
   import { notify } from './lib/notices.svelte.js';
   import { createLogout } from './lib/session.js';
   import { RESTART_PATH } from './lib/restart.js';
   import { forgetUpdate, panelIsStale, updatedTo } from './lib/update.js';
   import { tick, untrack } from 'svelte';
   import { link, navigate, router } from './lib/router.svelte.js';
+  import AddDevice from './routes/AddDevice.svelte';
   import CreateCompose from './routes/CreateCompose.svelte';
   import CreateContainer from './routes/CreateContainer.svelte';
   import CreateMachine from './routes/CreateMachine.svelte';
   import CreateVM from './routes/CreateVM.svelte';
   import Detail from './routes/Detail.svelte';
+  import Device from './routes/Device.svelte';
   import Library from './routes/Library.svelte';
   import Login from './routes/Login.svelte';
   import Overview from './routes/Overview.svelte';
@@ -130,10 +133,13 @@
 
   function ondeleted(w) {
     // The next list from the server can still be seconds away.
-    live.workloads = live.workloads.filter((x) => x.id !== w.id);
-    notify(`Deleted ${w.name}`, 'success');
-    if (['detail', 'project'].includes(router.route.name)) navigate('/', { replace: true });
-    refresh();
+    const d = deviceOf(w);
+    const gone = new Set((w.items || [w]).map((x) => x.id));
+    if (d) d.workloads = d.workloads.filter((x) => !gone.has(x.id));
+    else live.workloads = live.workloads.filter((x) => !gone.has(x.id));
+    notify(`Deleted ${w.name}${d ? ` on ${d.name}` : ''}`, 'success');
+    if (['detail', 'project'].includes(router.route.name)) navigate(d ? deviceHref(d.id) : '/', { replace: true });
+    refresh(w.device);
   }
 
   const titles = {
@@ -142,6 +148,8 @@
     'create-compose': 'New Compose project',
     'create-machine': 'New Linux machine',
     'create-vm': 'New virtual machine',
+    'add-device': 'Add device',
+    device: 'Device',
     detail: 'Details',
     project: 'App',
     library: 'App library',
@@ -241,6 +249,10 @@
           <Detail id={router.route.params.id} {ondelete} />
         {:else if router.route.name === 'project'}
           <Project name={router.route.params.id} {ondelete} />
+        {:else if router.route.name === 'device'}
+          <Device id={router.route.params.id} {ondelete} />
+        {:else if router.route.name === 'add-device'}
+          <AddDevice />
         {:else if router.route.name === 'create-container'}
           <CreateContainer />
         {:else if router.route.name === 'create-compose'}

@@ -29,6 +29,7 @@
     monitor: 'M3 4.5h18v12H3zM8 20.5h8M12 16.5v4',
     display: 'M3 4.5h18v12H3zM8 20.5h8M12 16.5v4M6.5 8h4v3h-4z',
     server: 'M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01',
+    board: 'M6 6h12v12H6zM10 10h4v4h-4zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3',
     lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z',
     clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2',
     download: 'M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14',

@@ -25,6 +25,7 @@ const (
 	consoleReapWait = 1 * time.Second // after SIGKILL, how long Close waits for the exit
 	// consoleDialTimeout bounds the connection to a console socket.
 	consoleDialTimeout = 5 * time.Second
+	remoteDialTimeout  = 15 * time.Second
 	cleanupTimeout     = 6 * time.Second // guest-side cleanup bound
 	// markerGrace is how long Close waits for a marker that may already be
 	// in the PTY but not yet parsed, so guest cleanup is not skipped.
@@ -223,6 +224,15 @@ func startConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
 	if spec.DialUnix != "" {
 		return dialConsole(spec)
 	}
+	if spec.Dial != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), remoteDialTimeout)
+		defer cancel()
+		conn, err := spec.Dial(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return connSession(conn, spec, func() {}), nil
+	}
 	if len(spec.Argv) == 0 {
 		return nil, errors.New("empty console command")
 	}
@@ -274,6 +284,11 @@ func dialConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
 		openSockets.Delete(spec.DialUnix)
 		return nil, err
 	}
+	return connSession(conn, spec, func() { openSockets.Delete(spec.DialUnix) }), nil
+}
+
+// connSession is a console on a connection; ended runs when it is over.
+func connSession(conn io.ReadWriteCloser, spec engine.ConsoleSpec, ended func()) *consoleSession {
 	s := &consoleSession{
 		io:         conn,
 		spec:       spec,
@@ -287,10 +302,10 @@ func dialConsole(spec engine.ConsoleSpec) (*consoleSession, error) {
 	go func() {
 		s.pump()
 		_ = conn.Close()
-		openSockets.Delete(spec.DialUnix)
+		ended()
 		close(s.exited)
 	}()
-	return s, nil
+	return s
 }
 
 // pump copies PTY output, with the marker stripped, to s.chunks. The PTY fd
@@ -438,6 +453,9 @@ func (s *consoleSession) Resize(cols, rows int) error {
 	defer s.mu.Unlock()
 	if s.isClosed {
 		return errConsoleClosed
+	}
+	if r, ok := s.io.(interface{ Resize(cols, rows int) error }); ok {
+		return r.Resize(cols, rows)
 	}
 	if s.pty == nil {
 		return nil // a serial line has no window size

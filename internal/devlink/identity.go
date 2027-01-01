@@ -31,6 +31,14 @@ func PrintOf(der []byte) Print { return sha256.Sum256(der) }
 
 func (p Print) String() string { return hex.EncodeToString(p[:]) }
 
+// MarshalText and UnmarshalText keep a fingerprint as hex digits.
+func (p Print) MarshalText() ([]byte, error) { return []byte(p.String()), nil }
+
+func (p *Print) UnmarshalText(b []byte) (err error) {
+	*p, err = parsePrint(string(b))
+	return err
+}
+
 func parsePrint(s string) (p Print, err error) {
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != len(p) {

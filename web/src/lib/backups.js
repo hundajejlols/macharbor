@@ -13,6 +13,7 @@ export function isVM(kind) {
 }
 
 export function canBackUp(w) {
+  if (w?.device) return false; // not yet
   return w?.kind === 'container' || w?.kind === 'machine' || w?.kind === 'vm';
 }
 

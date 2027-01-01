@@ -26,6 +26,7 @@ import (
 	"github.com/hundajejlols/macharbor/internal/backup"
 	"github.com/hundajejlols/macharbor/internal/config"
 	"github.com/hundajejlols/macharbor/internal/consolelogin"
+	"github.com/hundajejlols/macharbor/internal/devices"
 	"github.com/hundajejlols/macharbor/internal/dockerapi"
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
@@ -414,6 +415,12 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 	panel.Restart = func() { time.AfterFunc(answerDelay, restart) }
 	stop := sync.OnceFunc(func() { close(removed) })
 	panel.Stop = func() { time.AfterFunc(answerDelay, stop) }
+	// The Mac does not depend on its devices: without this file it still works.
+	paired, err := devices.Open(filepath.Join(cfg.DataDir, "devices"), vmids)
+	if err != nil {
+		slog.Error("the Linux devices are not available", "err", err)
+	}
+	defer paired.Close()
 	handler := netx.LANOnly(api.NewServer(reg, api.Options{
 		Version:       version,
 		Host:          sampler,
@@ -434,6 +441,7 @@ func serveOnce(ctx context.Context, args []string, errw io.Writer, onListen func
 		Update:        updateSource,
 		Backups:       backups,
 		Tasks:         tasks,
+		Devices:       paired,
 		FirstRun:      firstRun,
 		Settings:      panel,
 		Programs:      apps,

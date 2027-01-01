@@ -5,6 +5,8 @@
 //   `events`, which the App uses to switch to the login screen.
 // - Failures throw ApiError whose message is the API's `error` text.
 
+import { splitRef } from './devices.js';
+
 export const events = new EventTarget();
 
 let csrf = '';
@@ -63,8 +65,23 @@ export async function request(method, path, body, { signal, headers: extra } = {
 // workloadPath builds /api/workloads/<id>[/<action>] keeping the ID's
 // slashes as path separators (the server routes on {id...}).
 export function workloadPath(id, action) {
-  const segs = String(id).split('/').map(encodeURIComponent).join('/');
-  return `/api/workloads/${segs}` + (action ? `/${action}` : '');
+  const { device, rest } = splitRef(id);
+  const segs = rest.split('/').map(segment).join('/');
+  return `${base(device)}/workloads/${segs}` + (action ? `/${action}` : '');
+}
+
+// segment refuses what the browser would resolve to another address.
+function segment(s) {
+  if (s === '.' || s === '..') throw new Error('Object not found');
+  return encodeURIComponent(s);
+}
+
+// base is where the calls for the Mac ('') or a device begin.
+const base = (device) => (device ? `/api/devices/${encodeURIComponent(device)}` : '/api');
+
+function projectPath(ref) {
+  const { device, rest } = splitRef(ref);
+  return `${base(device)}/projects/${segment(rest)}`;
 }
 
 // headerValue drops what fetch refuses in a header, e.g. from a mistyped code.
@@ -113,18 +130,18 @@ export const api = {
   dismissApp: (id) => request('POST', `/api/library/${encodeURIComponent(id)}/dismiss`),
   workloads: () => request('GET', '/api/workloads'),
   action: (id, action) => request('POST', workloadPath(id, action)),
-  projectAction: (name, action) => request('POST', `/api/projects/${encodeURIComponent(name)}/${action}`),
-  project: (name) => request('GET', `/api/projects/${encodeURIComponent(name)}`),
+  projectAction: (name, action) => request('POST', `${projectPath(name)}/${action}`),
+  project: (name) => request('GET', projectPath(name)),
   details: (id) => request('GET', workloadPath(id, 'details')),
-  removeProject: (name) => request('DELETE', `/api/projects/${encodeURIComponent(name)}`),
+  removeProject: (name) => request('DELETE', projectPath(name)),
   remove: (id) => request('DELETE', workloadPath(id)),
   consoleLogin: (id) => request('GET', workloadPath(id, 'console-login')),
   setConsoleLogin: (id, { user, password, panelPassword }) =>
     request('PUT', workloadPath(id, 'console-login'), { user, password, panelPassword }),
   removeConsoleLogin: (id, panelPassword) => request('DELETE', workloadPath(id, 'console-login'), { panelPassword }),
   logs: (id, tail = 200) => request('GET', workloadPath(id, 'logs') + `?tail=${tail}`),
-  createContainer: (spec, console) => request('POST', '/api/containers', { ...spec, console }),
-  createCompose: (project, yaml, console) => request('POST', '/api/compose', { project, yaml, console }),
+  createContainer: (spec, console, device = '') => request('POST', `${base(device)}/containers`, { ...spec, console }),
+  createCompose: (project, yaml, console, device = '') => request('POST', `${base(device)}/compose`, { project, yaml, console }),
   createMachine: (distro, name, console) => request('POST', '/api/machines', { distro, name, console }),
   distros: () => request('GET', '/api/machines/distros'),
   vmEngines: () => request('GET', '/api/vms/engines'),
@@ -190,7 +207,16 @@ export const api = {
   setBackupFolder: (folder) => request('PUT', '/api/backups/settings', { folder }),
   // The daily run: {enabled, time, keep}.
   setAutoBackup: (auto) => request('PUT', '/api/backups/settings', { auto }),
-  // History of a target ("host" or a workload ID) over hour|day|week|month|year.
-  metrics: (target, range, { signal } = {}) =>
-    request('GET', `/api/metrics?target=${encodeURIComponent(target)}&range=${encodeURIComponent(range)}`, undefined, { signal }),
+  // History of a target ("host", "@<device>/host" or a workload ID) over
+  // hour|day|week|month|year.
+  metrics: (target, range, { signal } = {}) => {
+    const { device, rest } = splitRef(target);
+    return request('GET', `${base(device)}/metrics?target=${encodeURIComponent(rest)}&range=${encodeURIComponent(range)}`, undefined, { signal });
+  },
+  // Linux devices.
+  addDevice: (address, code) => request('POST', '/api/devices', { address, code }),
+  changeDevice: (id, name, address) => request('PUT', base(id), { name, address }),
+  removeDevice: (id) => request('DELETE', base(id)),
+  retryDevice: (id) => request('POST', `${base(id)}/retry`),
+  deviceList: (id) => request('GET', `${base(id)}/workloads`),
 };

@@ -29,6 +29,14 @@ The script checks the signature of the release before it installs the service. A
 the end it shows an address and a code. In the panel choose **Add device** and
 enter both. The code works once, for 10 minutes.
 
+## In the panel
+
+- The device and its apps are in the list on the left, under the Mac.
+- You can start, stop, restart, create and delete containers and Compose projects,
+  read logs and open a console. A console asks for your panel login.
+- The App library and backups work only for the Mac so far.
+- **Remove device** disconnects it. Its apps stay there and keep running.
+
 ## Everyday commands
 
 | Task | Command on the device |

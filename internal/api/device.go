@@ -7,28 +7,15 @@ import (
 	"time"
 
 	"github.com/hundajejlols/macharbor/internal/auth"
+	"github.com/hundajejlols/macharbor/internal/devices"
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/metrics"
 	"github.com/hundajejlols/macharbor/internal/orbstack"
 	"github.com/hundajejlols/macharbor/internal/tasklog"
 )
 
-// DeviceProtocol grows when a panel can no longer use an older service.
-const DeviceProtocol = 1
-
 // DeviceInfo is what the service on a Linux device tells about it.
-type DeviceInfo struct {
-	Protocol int    `json:"protocol"`
-	Version  string `json:"version"`
-	Name     string `json:"name"`
-	System   string `json:"system"` // e.g. "Debian GNU/Linux 13 (trixie)"
-	Arch     string `json:"arch"`   // as Docker names it: arm64, amd64
-	// MemoryMeasured is false when the system does not count the memory of
-	// containers; Docker then reports none.
-	MemoryMeasured bool                `json:"memoryMeasured"`
-	Docker         engine.EngineStatus `json:"docker"`
-	Compose        bool                `json:"compose"` // a separate package on some systems
-}
+type DeviceInfo = devices.Info
 
 // DeviceOptions configures NewDevice. Info, Caller and Valid are mandatory.
 type DeviceOptions struct {
@@ -54,7 +41,8 @@ func NewDevice(reg *engine.Registry, opts DeviceOptions) http.Handler {
 		panic("api: DeviceOptions.Info, Caller and Valid are required")
 	}
 	s := newServer(reg, Options{
-		Host: opts.Host, Metrics: opts.Metrics, Tasks: opts.Tasks, Consoles: opts.Consoles, SessionCheck: opts.SessionCheck,
+		ConsoleIdle: 24 * time.Hour, // the panel ends unused consoles
+		Host:        opts.Host, Metrics: opts.Metrics, Tasks: opts.Tasks, Consoles: opts.Consoles, SessionCheck: opts.SessionCheck,
 	})
 	s.device, s.valid = true, opts.Valid
 
@@ -100,6 +88,7 @@ func NewDevice(reg *engine.Registry, opts DeviceOptions) http.Handler {
 	return securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		ctx := context.WithValue(r.Context(), ctxKey{}, authCtx{token: opts.Caller(r), session: auth.Session{Username: "panel"}})
+		defer s.changed(r)
 		mux.ServeHTTP(w, r.WithContext(tasklog.WithUser(ctx, "panel")))
 	}))
 }

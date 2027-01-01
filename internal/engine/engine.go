@@ -159,10 +159,13 @@ const PIDMarkerSuffix = "\a"
 
 // ConsoleSpec describes the command that gives an interactive console.
 type ConsoleSpec struct {
-	Argv      []string // Argv[0] is the binary; run with TERM=xterm-256color
-	DialUnix  string   // when set, the console is this Unix socket and Argv is unused
-	Dir       string   // optional working directory for the console process
-	PIDMarker bool     // output starts with PIDMarkerPrefix+pid+PIDMarkerSuffix
+	Argv     []string // Argv[0] is the binary; run with TERM=xterm-256color
+	DialUnix string   // when set, the console is this Unix socket and Argv is unused
+	// Dial, when set, opens the console as a connection and Argv is unused. The
+	// connection may have a method Resize(cols, rows int) error.
+	Dial      func(ctx context.Context) (io.ReadWriteCloser, error)
+	Dir       string // optional working directory for the console process
+	PIDMarker bool   // output starts with PIDMarkerPrefix+pid+PIDMarkerSuffix
 	// Env holds extra environment variables for the console process, appended
 	// to the server's environment after TERM.
 	Env []string

@@ -54,7 +54,7 @@ func newDeviceEnv(t *testing.T) *deviceEnv {
 	spec, _ := helperSpec(t, true)
 	e := &deviceEnv{prov: &dockerFake{fakeConsoler: &fakeConsoler{
 		fake: &fake{avail: true}, state: engine.StateRunning, spec: spec,
-		wl: engine.Workload{ID: deviceBox, Name: "a", Kind: engine.KindContainer},
+		wl: engine.Workload{ID: deviceBox, Name: "a", Kind: engine.KindContainer, Engine: "docker"},
 	}}}
 	e.allowed.Store(true)
 	e.h = NewDevice(engine.NewRegistry(e.prov), DeviceOptions{

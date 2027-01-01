@@ -1,4 +1,5 @@
 // Pure route matching for the History API router.
+import { splitRef } from './devices.js';
 
 const STATIC = {
   '/': 'overview',
@@ -6,6 +7,7 @@ const STATIC = {
   '/new/compose': 'create-compose',
   '/new/machine': 'create-machine',
   '/new/vm': 'create-vm',
+  '/new/device': 'add-device',
 };
 
 export function match(pathname) {
@@ -13,6 +15,8 @@ export function match(pathname) {
   if (STATIC[p]) return { name: STATIC[p], params: {} };
   const settings = /^\/settings(?:\/([a-z]+))?$/.exec(p);
   if (settings) return { name: 'settings', params: { section: settings[1] || '' } };
+  const device = /^\/d\/([a-z0-9]+)$/.exec(p);
+  if (device) return { name: 'device', params: { id: device[1] } };
   const library = /^\/library(?:\/([a-z0-9-]+))?$/.exec(p);
   if (library) return { name: 'library', params: { id: library[1] || '' } };
   if (p.startsWith('/w/') && p.length > 3) {
@@ -23,9 +27,9 @@ export function match(pathname) {
       // malformed escape
     }
   }
-  if (/^\/p\/[^/]+$/.test(p)) {
+  if (/^\/p\/(@[^/]+\/)?[^/]+$/.test(p)) {
     try {
-      return { name: 'project', params: { id: decodeURIComponent(p.slice(3)) } };
+      return { name: 'project', params: { id: p.slice(3).split('/').map(decodeURIComponent).join('/') } };
     } catch {
       // malformed escape
     }
@@ -34,9 +38,11 @@ export function match(pathname) {
 }
 
 export function projectHref(name) {
-  return '/p/' + encodeURIComponent(name);
+  const { device, rest } = splitRef(name);
+  return '/p/' + (device ? `@${device}/` : '') + encodeURIComponent(rest);
 }
 
 export function detailHref(id) {
-  return '/w/' + String(id).split('/').map(encodeURIComponent).join('/');
+  const { device, rest } = splitRef(id);
+  return '/w/' + (device ? `@${device}/` : '') + rest.split('/').map(encodeURIComponent).join('/');
 }

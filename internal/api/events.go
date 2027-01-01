@@ -92,8 +92,9 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// Workloads are fetched off the main loop so a hung engine CLI cannot
 	// stall host events or pings. At most one fetch runs per stream.
 	type result struct {
-		p   Payload
-		err error
+		p    Payload
+		err  error
+		seen int64 // s.changes before the fetch
 	}
 	results := make(chan result, 1)
 	fetching := false
@@ -105,8 +106,9 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			ctx, cancel := context.WithTimeout(r.Context(), s.opts.WorkloadsTimeout)
 			defer cancel()
+			changes := s.changes.Load()
 			p, err := s.payload(ctx)
-			results <- result{p, err} // buffered(1), at most one in flight
+			results <- result{p, err, changes} // buffered(1), at most one in flight
 		}()
 	}
 
@@ -119,7 +121,23 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return send("tasks", c)
 	}
 
-	if !sendHost() || !sendTasks() {
+	devicesChanged, stopDevices := s.opts.Devices.Watch()
+	defer stopDevices()
+	var devicesRev int64 = -1
+	sendDevices := func() bool {
+		list, rev := s.opts.Devices.List()
+		if rev != devicesRev {
+			devicesRev = rev
+			return send("devices", list)
+		}
+		hosts := map[string]*hoststats.Snapshot{} // these change every 2 s
+		for _, d := range list {
+			hosts[d.ID] = d.Host
+		}
+		return send("device-hosts", hosts)
+	}
+
+	if !sendHost() || !sendTasks() || !s.device && !sendDevices() {
 		return
 	}
 	startFetch()
@@ -144,10 +162,18 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			if !sendTasks() {
 				return
 			}
+		case <-devicesChanged:
+			if !sendDevices() {
+				return
+			}
 		case <-wlT.C:
 			startFetch()
 		case res := <-results:
 			fetching = false
+			if res.err == nil && res.seen != s.changes.Load() {
+				startFetch() // it may still show what was deleted
+				continue
+			}
 			if res.err != nil {
 				if !sendErr(res.err) {
 					return

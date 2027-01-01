@@ -3,6 +3,7 @@
   // "Virtual machine" card-table and/or collapsible "Technical details".
   import Icon from './Icon.svelte';
   import { parsePorts } from '../lib/format.js';
+  import { deviceOf } from '../lib/live.svelte.js';
   import { engineName } from '../lib/overview.js';
   import { vmOSLabel } from '../lib/vms.js';
 
@@ -59,7 +60,7 @@
       [many ? 'Images' : 'Image', uniq(app.items.map((w) => w.image)), true],
       ['Ports', uniq(app.items.flatMap((w) => parsePorts(w.ports).map((p) => p.label)))],
       [app.kind !== 'machine' && (many ? 'Container IDs' : 'Container ID'), app.items.map((w) => (many ? `${w.name}: ` : '') + w.id.split('/').pop().slice(0, 12)), true],
-      ['Folders on this Mac', details?.folders ?? [], true],
+      [`Folders on ${deviceOf(app)?.name ?? 'this Mac'}`, details?.folders ?? [], true],
       ['Created', details?.created ? [formatDate(details.created)] : []],
     ].filter(([name, values]) => name && values.length),
   );

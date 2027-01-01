@@ -3,19 +3,18 @@
   import ServerSetup from '../components/ServerSetup.svelte';
   import Programs from '../components/Programs.svelte';
   import BackupsTab from '../components/BackupsTab.svelte';
-  import ChartPicks from '../components/ChartPicks.svelte';
+  import HostHistory from '../components/HostHistory.svelte';
+  import HostReadings from '../components/HostReadings.svelte';
   import Icon from '../components/Icon.svelte';
-  import MetricChart from '../components/MetricChart.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Terminal from '../components/Terminal.svelte';
   import { buildApps, filterApps } from '../lib/apps.js';
   import { backupAttention, missedBackups } from '../lib/attention.js';
   import { backups } from '../lib/backups.svelte.js';
   import { HOST_CONSOLE_PATH } from '../lib/console.js';
-  import { formatBytes, formatPercent, formatRate, formatRunning, percentOf } from '../lib/format.js';
+  import { formatRunning } from '../lib/format.js';
   import { live } from '../lib/live.svelte.js';
-  import { NODE_TABS, barPercent, engineDown, overviewEmptyState, pickNodeTab } from '../lib/overview.js';
-  import { prefs } from '../lib/prefs.svelte.js';
+  import { NODE_TABS, engineDown, overviewEmptyState, pickNodeTab } from '../lib/overview.js';
   import { link, router } from '../lib/router.svelte.js';
 
   let { ondelete } = $props();
@@ -38,49 +37,6 @@
   const emptyState = $derived(overviewEmptyState(live.engines, live.workloads));
 
   const h = $derived(live.host);
-  const readings = $derived(
-    h && [
-      { name: 'CPU', percent: h.cpuPercent, rest: '' },
-      { name: 'Memory', percent: percentOf(h.memUsed, h.memTotal), rest: `of ${formatBytes(h.memTotal)}` },
-      { name: 'Disk', percent: percentOf(h.diskUsed, h.diskTotal), rest: `of ${formatBytes(h.diskTotal)}` },
-    ],
-  );
-
-  // One choice of period and values drives all four charts.
-  let range = $state(prefs.range);
-  let kind = $state('avg');
-  const hostSample = $derived(
-    h ? { cpu: h.cpuPercent, memUsed: h.memUsed, memTotal: h.memTotal, diskUsed: h.diskUsed, diskTotal: h.diskTotal, rx: h.netRxBps, tx: h.netTxBps } : null,
-  );
-  const HOST_CADENCE = 10; // seconds between the server's samples
-  const total = (v) => `${v} total`;
-  const CHARTS = [
-    { title: 'CPU', unit: '%', series: [{ field: 'cpu', label: 'CPU', color: 'var(--chart-cpu)', fill: true }] },
-    {
-      title: 'Memory',
-      unit: 'GB',
-      series: [
-        { field: 'memUsed', label: 'Used', color: 'var(--chart-mem)', fill: true, name: () => 'used' },
-        { field: 'memTotal', label: 'Total', color: 'var(--chart-total)', name: total },
-      ],
-    },
-    {
-      title: 'Network',
-      unit: 'B/s',
-      series: [
-        { field: 'rx', label: 'In', color: 'var(--chart-rx)', fill: true, name: () => 'in' },
-        { field: 'tx', label: 'Out', color: 'var(--chart-tx)', dash: true, name: () => 'out' },
-      ],
-    },
-    {
-      title: 'Disk',
-      unit: 'GB',
-      series: [
-        { field: 'diskUsed', label: 'Used', color: 'var(--chart-disk)', fill: true, name: () => 'used' },
-        { field: 'diskTotal', label: 'Total', color: 'var(--chart-total)', name: total },
-      ],
-    },
-  ];
 </script>
 
 <main class="page">
@@ -102,25 +58,7 @@
       <div class="banner strip" role="alert"><Icon name="alert" /><p><strong>Could not read the current state.</strong> {live.error}</p></div>
     {/if}
 
-    {#if readings}
-      <dl class="mac">
-        {#each readings as r (r.name)}
-          <div>
-            <dt>{r.name}</dt>
-            <dd class="num">
-              <b>{formatPercent(r.percent)}</b> {r.rest}
-              <span class="bar" class:hot={r.percent >= 90} aria-hidden="true"><i style:width="{barPercent(r.percent)}%"></i></span>
-            </dd>
-          </div>
-        {/each}
-        <div>
-          <dt>Network</dt>
-          <dd class="num"><b>{formatRate(h.netRxBps)}</b> in, {formatRate(h.netTxBps)} out</dd>
-        </div>
-      </dl>
-    {:else}
-      <p class="quiet mac" role="status">Loading…</p>
-    {/if}
+    <HostReadings host={h} />
 
     <section class="apps">
       <div class="sec-hd">
@@ -152,14 +90,7 @@
       {/if}
     </section>
 
-    <section class="sec">
-      <div class="sec-hd"><h2>History</h2><ChartPicks bind:range bind:kind /></div>
-      <div class="charts">
-        {#each CHARTS as c (c.title)}
-          <MetricChart {...c} {range} {kind} sample={hostSample} cadence={HOST_CADENCE} />
-        {/each}
-      </div>
-    </section>
+    <HostHistory host={h} />
   {:else if tab === 'backups'}
     <div class="boxes"><BackupsTab /></div>
   {/if}
@@ -190,41 +121,6 @@
     padding: 4px 0;
     overflow-wrap: anywhere;
   }
-  .mac {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 24px;
-    margin: 0 0 24px;
-  }
-  .mac dt {
-    color: var(--text-3);
-    font-size: 12px;
-  }
-  .mac dd {
-    margin: 0;
-    color: var(--text-2);
-  }
-  .mac b {
-    color: var(--text);
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .bar {
-    display: block;
-    height: 4px;
-    margin-top: 8px;
-    overflow: hidden;
-    border-radius: 2px;
-    background: var(--bar-track);
-  }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-  }
-  .bar.hot i {
-    background: var(--state-warn);
-  }
   .sec-hd .input {
     width: 200px;
   }
@@ -254,10 +150,6 @@
     }
     .strip .btn {
       margin-left: 28px;
-    }
-    .mac {
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
     }
     .apps .sec-hd {
       flex-wrap: wrap;

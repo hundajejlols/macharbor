@@ -8,16 +8,18 @@
   import { openBackup } from '../lib/backups.svelte.js';
   import { detailTabs } from '../lib/detail.js';
   import { formatBytes, formatPercent } from '../lib/format.js';
+  import { detailHref } from '../lib/match.js';
+  import { hostFor } from '../lib/live.svelte.js';
   import { link } from '../lib/router.svelte.js';
   import { ACTIONS, pending, runAppAction } from '../lib/workload-actions.svelte.js';
 
-  let { apps, ondelete } = $props();
-  const hostname = typeof location === 'undefined' ? '' : location.hostname;
+  // stale: the last known apps of a device that does not answer.
+  let { apps, ondelete, stale = false } = $props();
 </script>
 
 {#snippet unknown(what)}<span class="none"><span aria-hidden="true">–</span><span class="sr-only">no {what}</span></span>{/snippet}
 
-<table>
+<table class:stale>
   <thead>
     <tr>
       <th scope="col" class="p">Port</th>
@@ -36,17 +38,17 @@
       {@const under = partsLine(app, port?.port)}
       {@const busy = pending[app.id]}
       {@const only = app.items.length === 1 ? app.items[0] : null}
-      <tr class:off={!port?.live}>
+      <tr class:off={!port?.live || stale}>
         <td class="p num">{#if port}{port.port}{:else}{@render unknown('port')}{/if}</td>
         <td class="n">
-          <a class="nm" href={app.href} use:link>{app.name}</a>{#if label}<span class="tag">{label}</span>{/if}
+          <a class="nm" href={app.href} use:link>{app.name}</a>{#if label}<span class="tag">{stale && label === 'Stopped' ? 'Was stopped' : label}</span>{/if}
           {#if under}<span class="parts">{under}</span>{/if}
         </td>
-        <td class="v num">{#if app.cpu === null}{@render unknown('CPU reading')}{:else}{formatPercent(app.cpu)}{/if}</td>
-        <td class="v num">{#if app.mem === null}{@render unknown('memory reading')}{:else}{formatBytes(app.mem)}{/if}</td>
+        <td class="v num">{#if stale || app.cpu === null}{@render unknown('CPU reading')}{:else}{formatPercent(app.cpu)}{/if}</td>
+        <td class="v num">{#if stale || app.mem === null}{@render unknown('memory reading')}{:else}{formatBytes(app.mem)}{/if}</td>
         <td class="g">
-          {#if main === 'open'}
-            <a class="btn go" href="http://{hostname}:{port.port}" target="_blank" rel="noopener noreferrer" aria-label="Open {app.name} on port {port.port}"><Icon name="external" size={14} />Open</a>
+          {#if stale}{:else if main === 'open'}
+            <a class="btn go" href="http://{hostFor(app)}:{port.port}" target="_blank" rel="noopener noreferrer" aria-label="Open {app.name} on port {port.port}"><Icon name="external" size={14} />Open</a>
           {:else if main === 'start'}
             <button class="btn go" type="button" aria-label="Start {app.name}" disabled={!!busy} onclick={() => runAppAction(app, 'start')}
               >{#if busy === 'start'}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="play" size={14} />{/if}Start</button
@@ -54,12 +56,13 @@
           {:else if main === 'display'}
             <a class="btn go" href="{app.href}?tab=display" use:link aria-label="Open the display of {app.name}"><Icon name="display" size={14} />Display</a>
           {:else if main === 'console'}
-            <a class="btn go" href="{only ? `/w/${only.id}` : app.href}?tab=console" use:link aria-label="Open the console of {app.name}"><Icon name="terminal" size={14} />Console</a>
+            <a class="btn go" href="{only ? detailHref(only.id) : app.href}?tab=console" use:link aria-label="Open the console of {app.name}"><Icon name="terminal" size={14} />Console</a>
           {:else}
             <a class="btn go" href={app.href} use:link aria-label="Details of {app.name}">Details</a>
           {/if}
         </td>
         <td class="acts">
+          {#if !stale}
           {#each ['stop', 'restart'] as a (a)}
             <button class="icon-btn wide" type="button" title={ACTIONS[a].label} aria-label="{ACTIONS[a].label} {app.name}" disabled={!!busy || !appCanRun(app, a)} onclick={() => runAppAction(app, a)}
               >{#if busy === a}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name={a} />{/if}</button
@@ -85,6 +88,7 @@
             <button class="del" type="button" disabled={!!busy} onclick={() => ondelete(app.kind === 'compose' ? app : only)}><Icon name="trash" />Delete</button>
           </Menu>
           {#if busy}<span class="sr-only" role="status">{ACTIONS[busy].label}: in progress</span>{/if}
+          {/if}
         </td>
       </tr>
     {/each}
@@ -135,6 +139,9 @@
     font-size: 15px;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  .stale .nm {
+    color: var(--text-3);
   }
   .nm:hover {
     color: var(--link);

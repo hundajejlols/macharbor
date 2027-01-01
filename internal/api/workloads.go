@@ -368,7 +368,7 @@ func (s *server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		if err := s.opts.ConsoleLogins.SetHashed(key, body.Console.User, body.Console.Password); err != nil {
 			slog.Error("save console login", "key", key, "err", err)
 			s.rollback(id)
-			return answer{http.StatusInternalServerError, "Console login could not be saved; the container was removed"}
+			return answer{code: http.StatusInternalServerError, msg: "Console login could not be saved; the container was removed"}
 		}
 		return nil
 	}) {
@@ -417,7 +417,7 @@ func (s *server) handleCreateCompose(w http.ResponseWriter, r *http.Request) {
 		key := consolelogin.ComposeKey(body.Project)
 		if err := s.opts.ConsoleLogins.SetHashed(key, body.Console.User, body.Console.Password); err != nil {
 			slog.Error("save console login", "key", key, "err", err)
-			return answer{http.StatusInternalServerError, "Console login could not be saved; the project was created and its console uses the panel account"}
+			return answer{code: http.StatusInternalServerError, msg: "Console login could not be saved; the project was created and its console uses the panel account"}
 		}
 		return nil
 	}) {
@@ -457,7 +457,7 @@ func (s *server) handleCreateMachine(w http.ResponseWriter, r *http.Request) {
 		if err := s.opts.ConsoleLogins.SetLinux(key, user); err != nil {
 			slog.Error("save console login", "key", key, "err", err)
 			s.rollback(machineEngine + "/" + string(engine.KindMachine) + "/" + body.Name)
-			return answer{http.StatusInternalServerError, "Console login could not be saved; the machine was removed"}
+			return answer{code: http.StatusInternalServerError, msg: "Console login could not be saved; the machine was removed"}
 		}
 		return nil
 	}) {

@@ -1,7 +1,7 @@
 // Start/stop/restart with a per-workload pending state shared by all views.
 import { api } from './api.js';
 import { notify } from './notices.svelte.js';
-import { refresh } from './live.svelte.js';
+import { deviceOf, refresh } from './live.svelte.js';
 
 export const pending = $state({}); // id of a workload or an app -> action in progress
 
@@ -13,18 +13,19 @@ export const ACTIONS = {
 
 export function runAppAction(app, action) {
   if (app.kind !== 'compose') return runAction(app.items[0], action);
-  return runAction(app, action, () => api.projectAction(app.name, action));
+  return runAction(app, action, () => api.projectAction(app.ref, action));
 }
 
 export async function runAction(w, action, call = () => api.action(w.id, action)) {
   if (pending[w.id]) return;
   pending[w.id] = action;
+  const on = w.device ? ` on ${deviceOf(w)?.name}` : '';
   try {
     await call();
-    notify(`${ACTIONS[action].done}: ${w.name}`, 'success');
-    await refresh();
+    notify(`${ACTIONS[action].done}: ${w.name}${on}`, 'success');
+    await refresh(w.device);
   } catch (e) {
-    if (e.status !== 401) notify(`${ACTIONS[action].fail} “${w.name}”: ${e.message}`, 'error');
+    if (e.status !== 401) notify(`${ACTIONS[action].fail} “${w.name}”${on}: ${e.message}`, 'error');
   } finally {
     delete pending[w.id];
   }

@@ -238,7 +238,7 @@ func TestAddress(t *testing.T) {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "https://pi", "pi/x", "pi:0", "pi:99999", "pi:x", "a b", "user@pi", strings.Repeat("a", 300)} {
+	for _, bad := range []string{"fe80::1%en0", "[fe80::1%en0]:8444", "", "https://pi", "pi/x", "pi:0", "pi:99999", "pi:x", "a b", "user@pi", strings.Repeat("a", 300)} {
 		if got, err := Address(bad); err == nil {
 			t.Errorf("%q: %q", bad, got)
 		}

@@ -76,13 +76,13 @@ function checkPorts(rows, workloads, errors) {
   return out;
 }
 
-function checkFolders(rows, errors) {
+function checkFolders(rows, errors, onDevice) {
   const out = [];
   rows.forEach((r, i) => {
     const mac = r.mac.trim();
     const app = r.app.trim();
     if (!mac && !app) return;
-    if (!/^(~\/|\/)[^:]+$|^[a-zA-Z0-9][\w.-]*$/.test(mac)) errors[`folder-${i}-mac`] = 'Enter a full path, for example ~/recipes.';
+    if (!/^(~\/|\/)[^:]+$|^[a-zA-Z0-9][\w.-]*$/.test(mac) || (onDevice && mac.startsWith('~'))) errors[`folder-${i}-mac`] = `Enter a full path, for example ${onDevice ? '/srv' : '~'}/recipes.`;
     if (!/^\/[^:]*(:(ro|rw))?$/.test(app)) errors[`folder-${i}-app`] = 'Enter a full path in the container, for example /data.';
     out.push(`${mac}:${app}`);
   });
@@ -103,8 +103,9 @@ function checkVars(rows, errors) {
 
 // checkContainer turns the form for a new container into { errors, spec,
 // console }. errors maps the name of a field to its message, in the order of
-// the form; workloads are the known apps.
-export function checkContainer({ image, name, restart, ports, folders, vars, login }, workloads) {
+// the form; workloads are the known apps in the same place. A device has no home
+// folder.
+export function checkContainer({ image, name, restart, ports, folders, vars, login }, workloads, onDevice = false) {
   const errors = {};
   image = image.trim();
   name = name.trim();
@@ -113,7 +114,7 @@ export function checkContainer({ image, name, restart, ports, folders, vars, log
   if (!name) errors.name = 'Enter a name for the container.';
   else if (!validName(name)) errors.name = NAME_HINT;
   else if (workloads.some((w) => w.kind === 'container' && w.name === name)) errors.name = 'There is already a container with this name.';
-  const spec = { name, image, restart, ports: checkPorts(ports, workloads, errors), volumes: checkFolders(folders, errors), env: checkVars(vars, errors) };
+  const spec = { name, image, restart, ports: checkPorts(ports, workloads, errors), volumes: checkFolders(folders, errors, onDevice), env: checkVars(vars, errors) };
   const wanted = Boolean(login.user || login.password || login.repeat);
   const bad = wanted && checkConsoleLogin(login);
   if (bad) errors[`c-${bad.field}`] = bad.message;

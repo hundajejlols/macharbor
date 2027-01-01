@@ -7,6 +7,7 @@
   import AppHistory from '../components/AppHistory.svelte';
   import Box from '../components/Box.svelte';
   import ConsoleLoginBox from '../components/ConsoleLoginBox.svelte';
+  import DeviceNote from '../components/DeviceNote.svelte';
   import Display from '../components/Display.svelte';
   import Icon from '../components/Icon.svelte';
   import Terminal from '../components/Terminal.svelte';
@@ -16,7 +17,8 @@
   import { canBackUp } from '../lib/backups.js';
   import { buildApps } from '../lib/apps.js';
   import { canConsole, consolePath } from '../lib/console.js';
-  import { live } from '../lib/live.svelte.js';
+  import { allWorkloads, deviceOf, live, macName } from '../lib/live.svelte.js';
+  import { deviceGone, inDevice, splitRef } from '../lib/devices.js';
   import { link, router } from '../lib/router.svelte.js';
   import { detailHref, projectHref } from '../lib/match.js';
   import { detailTabs, hasStats, pickTab } from '../lib/detail.js';
@@ -26,7 +28,10 @@
 
   let { id, ondelete } = $props();
 
-  const w = $derived(live.workloads.find((x) => x.id === id));
+  const w = $derived(allWorkloads().find((x) => x.id === id));
+  const device = $derived(deviceOf(splitRef(id)));
+  const gone = $derived(deviceGone(device));
+  const host = $derived(device ? device.host : live.host);
   // This one object as an app, also when it belongs to a project.
   const app = $derived(w && { ...buildApps([{ ...w, composeProject: '' }])[0], items: [w] });
   const details = watchDetails(() => app);
@@ -88,7 +93,7 @@
 
   // Logs load on the first visit to the tab; "Refresh" reloads them.
   $effect(() => {
-    if (current === 'logs' && w && loadedFor !== id) {
+    if (current === 'logs' && w && !gone && loadedFor !== id) {
       loadedFor = id;
       untrack(loadLogs);
     }
@@ -109,24 +114,25 @@
     if (pre) pre.scrollTop = pre.scrollHeight;
   });
 
-  const on = $derived(w?.state === 'running');
+  const on = $derived(w?.state === 'running' && !gone);
   // Machines report no readings, and nothing does while it is stopped.
-  const memPct = $derived(hasStats(w) && live.host ? percentOf(w.memBytes, live.host.memTotal) : NaN);
+  const memPct = $derived(hasStats(w) && host && w.memBytes !== null ? percentOf(w.memBytes, host.memTotal) : NaN);
 
   const time = (d) => d?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 </script>
 
 <main class="page">
   {#if !w}
-    <div class="page-hd line"><h1>{live.loaded ? 'Not found' : 'Loading…'}</h1></div>
-    {#if live.loaded}<p>It may have been deleted. <a href="/" use:link>Back to the overview</a></p>{/if}
+    <div class="page-hd line"><h1>{live.loaded && !(device && !device.listed) ? 'Not found' : 'Loading…'}</h1></div>
+    {#if device && !device.listed}<DeviceNote {device} />{:else if live.loaded}<p>It may have been deleted. <a href="/" use:link>Back to the overview</a></p>{/if}
   {:else}
     <AppHeader {app} details={details.value} {ondelete}>
-      {#if w.composeProject}<span class="quiet">part of <a href={projectHref(w.composeProject)} use:link>{w.composeProject}</a></span>{/if}
+      {#if w.composeProject}<span class="quiet">part of <a href={projectHref(inDevice(w.device, w.composeProject))} use:link>{w.composeProject}</a></span>{/if}
     </AppHeader>
     <Tabs {tabs} {current} path={detailHref(id)} />
+    {#if device}<DeviceNote {device} />{/if}
     {#if current === 'summary'}
-      <AppAddress {app} />
+      {#if !gone}<AppAddress {app} />{/if}
       {#if w.kind === 'vm'}
         <div class="sum-grid">
           <AppDetails {app} details={details.value} part="card" />
@@ -140,20 +146,21 @@
           </div>
         </div>
       {:else}
-        {#if hasStats(w)}
-          <p class="now num"><span>CPU <b>{formatPercent(w.cpuPercent)}</b></span> <span>Memory <b>{formatBytes(w.memBytes)}</b>{#if Number.isFinite(memPct)}, {formatPercent(memPct)} of this Mac{/if}</span></p>
+        {#if hasStats(w) && !gone}
+          <p class="now num"><span>CPU <b>{formatPercent(w.cpuPercent)}</b></span> <span>Memory {#if w.memBytes === null}<b>Not measured</b>{:else}<b>{formatBytes(w.memBytes)}</b>{#if Number.isFinite(memPct)}, {formatPercent(memPct)} of {device?.name ?? 'this Mac'}{/if}{/if}</span></p>
+          {#if w.memBytes === null}<p class="hint">Memory accounting is off on {device?.name ?? macName()}.</p>{/if}
         {/if}
-        {#if canConsole(w)}
+        {#if canConsole(w) && !device}
           {#key id}<ConsoleLoginBox workload={w} />{/key}
         {/if}
         <!-- The backups of a project are on its own page. -->
         {#if canBackUp(w) && !w.composeProject}<AppBackups {app} />{/if}
-        {#if w.kind !== 'machine'}
+        {#if w.kind !== 'machine' && !gone}
           {#key id}<AppHistory {app} />{/key}
         {/if}
         <AppDetails {app} details={details.value} />
       {/if}
-    {:else if current === 'logs'}
+    {:else if current === 'logs' && !gone}
       <Box title="Logs" meta="last 200 lines{logsAt ? ` · ${time(logsAt)}` : ''}" wide flush>
         {#snippet aside()}
           <button class="btn sm" type="button" onclick={loadLogs} disabled={logsState === 'loading'}>
@@ -190,7 +197,7 @@
         </div>
       {/key}
     {/if}
-    {#if current === 'console' && !on}<p>Start “{w.name}” to open a console.</p>{/if}
+    {#if current === 'console' && !on && !gone}<p>Start “{w.name}” to open a console.</p>{/if}
     {#if consoleOpened}
       {#key id}
         <div class="fill" hidden={current !== 'console'}><Terminal url={consolePath(id)} active={on} /></div>

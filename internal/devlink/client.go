@@ -20,6 +20,9 @@ import (
 // Port is where the service on a device listens.
 const Port = 8444
 
+// ErrOtherDevice says that another device answers than the paired one.
+var ErrOtherDevice = errors.New("this is not the paired device")
+
 // ErrNoAnswer says that no service for MacHarbor answers at an address.
 var ErrNoAnswer = errors.New("no answer from the device")
 
@@ -33,7 +36,7 @@ const (
 func Address(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	host, port := text, strconv.Itoa(Port)
-	if ip, err := netip.ParseAddr(strings.Trim(text, "[]")); err == nil {
+	if ip, err := netip.ParseAddr(strings.Trim(text, "[]")); err == nil && ip.Zone() == "" {
 		host = ip.String()
 	} else if h, p, err := net.SplitHostPort(text); err == nil {
 		host, port = h, p
@@ -46,8 +49,8 @@ func Address(text string) (string, error) {
 }
 
 func validHost(host string) bool {
-	if _, err := netip.ParseAddr(host); err == nil {
-		return true
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Zone() == "" // a zone has no meaning outside this Mac
 	}
 	other := func(r rune) bool {
 		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '.' && r != '_'
@@ -79,7 +82,7 @@ func client(panel tls.Certificate, check func(Print) error) *http.Client {
 func Client(panel tls.Certificate, device Print) *http.Client {
 	return client(panel, func(p Print) error {
 		if p != device {
-			return errors.New("this is not the paired device")
+			return ErrOtherDevice
 		}
 		return nil
 	})

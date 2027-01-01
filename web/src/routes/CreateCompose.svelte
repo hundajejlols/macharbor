@@ -2,12 +2,19 @@
   import Box from '../components/Box.svelte';
   import CreateShell from '../components/CreateShell.svelte';
   import ConsoleLoginFields from '../components/ConsoleLoginFields.svelte';
+  import DevicePick from '../components/DevicePick.svelte';
   import FormFooter from '../components/FormFooter.svelte';
   import { api } from '../lib/api.js';
+  import { deviceHref } from '../lib/devices.js';
   import { NAME_HINT, NAME_PATTERN, consoleLoginError, validName } from '../lib/forms.js';
-  import { refresh } from '../lib/live.svelte.js';
+  import { live, macName, refresh } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
-  import { navigate } from '../lib/router.svelte.js';
+  import { navigate, router } from '../lib/router.svelte.js';
+
+  let device = $state(''); // where it goes, '' is the Mac
+  const target = $derived(live.devices.find((d) => d.id === device));
+  // Said on the buttons and fields, once there is a choice.
+  const place = $derived(live.devices.length ? (target?.name ?? macName()) : '');
 
   const example = `services:
   web:
@@ -40,10 +47,10 @@
     busy = true;
     error = '';
     try {
-      await api.createCompose(p, yaml, { user: consoleUser, password: consolePassword });
-      notify(`Started project ${p}`, 'success');
-      await refresh();
-      navigate('/');
+      await api.createCompose(p, yaml, target ? undefined : { user: consoleUser, password: consolePassword }, device);
+      notify(`Started project ${p}${target ? ` on ${target.name}` : ''}`, 'success');
+      await refresh(device);
+      navigate(device ? deviceHref(device) : '/');
     } catch (err) {
       error = err.message;
     } finally {
@@ -56,6 +63,7 @@
   <form class="form" onsubmit={submit} novalidate>
     <Box title="Compose project">
       <div class="body">
+        <DevicePick bind:value={device} wanted={router.on} disabled={busy} />
         <fieldset disabled={busy}>
           <div class="field name">
             <label for="p-name">Project name</label>
@@ -65,11 +73,11 @@
           <div class="field">
             <label for="p-yaml">Compose file (YAML)</label>
             <textarea id="p-yaml" class="input" rows="16" bind:value={yaml} placeholder={example} spellcheck="false" autocapitalize="off" required></textarea>
-            <p class="hint">The contents of <span class="mono">compose.yaml</span>. Its containers appear in the list, grouped under the project name.</p>
+            <p class="hint">The contents of <span class="mono">compose.yaml</span>. Its containers appear in the list, grouped under the project name.{target ? ` It runs on ${target.name}. Folders in the file are folders on ${target.name}.` : ''}</p>
           </div>
         </fieldset>
-        <ConsoleLoginFields bind:user={consoleUser} bind:password={consolePassword} bind:repeat={consoleRepeat} prefix="p" disabled={busy} />
-        <FormFooter {busy} {error} label="Start project" disabled={!project || !yaml.trim() || !!loginError} />
+        {#if !target}<ConsoleLoginFields bind:user={consoleUser} bind:password={consolePassword} bind:repeat={consoleRepeat} prefix="p" disabled={busy} />{/if}
+        <FormFooter {busy} {error} label={`Start project${place ? ` on ${place}` : ''}`} disabled={!project || !yaml.trim() || (!target && !!loginError)} />
       </div>
     </Box>
   </form>

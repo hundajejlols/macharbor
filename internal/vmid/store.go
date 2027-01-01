@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -145,6 +146,22 @@ func (s *Store) Delete(key string) error {
 			return nil
 		}
 		delete(st.Items, key)
+		if err := s.saveLocked(st); err != nil {
+			return err
+		}
+		s.st = st
+		return nil
+	})
+}
+
+// DeletePrefix removes all keys that begin with prefix.
+func (s *Store) DeletePrefix(prefix string) error {
+	return s.withLock(func() error {
+		st, err := s.currentLocked()
+		if err != nil {
+			return err
+		}
+		maps.DeleteFunc(st.Items, func(k string, _ int) bool { return strings.HasPrefix(k, prefix) })
 		if err := s.saveLocked(st); err != nil {
 			return err
 		}

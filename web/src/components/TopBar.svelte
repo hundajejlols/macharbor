@@ -5,6 +5,7 @@
   import StoreIcon from './StoreIcon.svelte';
   import { live } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
+  import { routeDevice } from '../lib/devices.js';
   import { link, router } from '../lib/router.svelte.js';
   import { api, events } from '../lib/api.js';
   import { badgeShort, badgeText, createWatcher, isInstalled, isRunning, loadStatus, panelIsStale, requestUpdate, REFRESH_MS } from '../lib/update.js';
@@ -12,6 +13,10 @@
 
   // treeOpen / ontoggletree drive the object drawer below 900 px.
   let { username, version = '', onlogout, treeOpen = false, ontoggletree } = $props();
+
+  // Something new goes first to the device whose page is open.
+  const on = $derived(routeDevice(router.route));
+  const onQuery = $derived(on ? `?on=${on}` : '');
 
   // "New version available": read on mount and hourly; errors keep the last answer.
   let updateStatus = $state(null);
@@ -92,8 +97,8 @@
   <!-- One blue button per page: these have their own. -->
   <Menu class="btn new {['settings', 'library'].includes(router.route.name) ? '' : 'btn-primary'}">
     {#snippet button()}<Icon name="plus" size={14} /><span class="new-text">New</span>{/snippet}
-    <a href="/new/container" use:link>Container</a>
-    <a href="/new/compose" use:link>Compose project</a>
+    <a href="/new/container{onQuery}" use:link>Container</a>
+    <a href="/new/compose{onQuery}" use:link>Compose project</a>
     <a href="/new/machine" use:link>Linux machine</a>
     <a href="/new/vm" use:link>Virtual machine</a>
   </Menu>

@@ -6,30 +6,39 @@
   import AppHeader from '../components/AppHeader.svelte';
   import AppHistory from '../components/AppHistory.svelte';
   import Icon from '../components/Icon.svelte';
+  import DeviceNote from '../components/DeviceNote.svelte';
+  import { deviceGone, splitRef } from '../lib/devices.js';
   import { buildApps, stateLabel } from '../lib/apps.js';
   import { hasStats } from '../lib/detail.js';
   import { watchDetails } from '../lib/details.svelte.js';
   import { formatBytes, formatPercent } from '../lib/format.js';
-  import { live } from '../lib/live.svelte.js';
+  import { allWorkloads, deviceOf, live } from '../lib/live.svelte.js';
   import { detailHref } from '../lib/match.js';
   import { link } from '../lib/router.svelte.js';
 
   let { name, ondelete } = $props();
-  const app = $derived(buildApps(live.workloads.filter((w) => w.kind === 'container' && w.composeProject === name))[0]);
+  // name is "@<device>/<project>" for a project on a device.
+  const where = $derived(splitRef(name));
+  const app = $derived(buildApps(allWorkloads().filter((w) => w.kind === 'container' && (w.device || '') === where.device && w.composeProject === where.rest))[0]);
+  const device = $derived(deviceOf(where));
+  const gone = $derived(deviceGone(device));
   const details = watchDetails(() => app);
 </script>
 
 <main class="page">
   {#if !app}
-    <div class="page-hd line"><h1>{name}</h1></div>
-    {#if live.loaded}
+    <div class="page-hd line"><h1>{where.rest}</h1></div>
+    {#if device && !device.listed}
+      <DeviceNote {device} />
+    {:else if live.loaded}
       <p>There is no app with this name. It may have been deleted. <a href="/" use:link>Back to the overview</a></p>
     {:else}
       <p class="quiet" role="status">Loading…</p>
     {/if}
   {:else}
     <AppHeader {app} details={details.value} {ondelete} line />
-    <AppAddress {app} />
+    {#if device}<DeviceNote {device} />{/if}
+    {#if !gone}<AppAddress {app} />{/if}
     <section>
       <div class="sec-hd"><h2>Containers</h2></div>
       <table>
@@ -40,9 +49,9 @@
           {#each app.items as w (w.id)}
             {@const part = stateLabel({ items: [w] })}
             <tr>
-              <td><a class="nm" href={detailHref(w.id)} use:link>{w.name}</a>{#if part}<span class="tag">{part}</span>{/if}</td>
-              <td class="v num">{#if hasStats(w)}{formatPercent(w.cpuPercent)}{:else}<span class="quiet">–</span>{/if}</td>
-              <td class="v num">{#if hasStats(w)}{formatBytes(w.memBytes)}{:else}<span class="quiet">–</span>{/if}</td>
+              <td><a class="nm" href={detailHref(w.id)} use:link>{w.name}</a>{#if part && !gone}<span class="tag">{part}</span>{/if}</td>
+              <td class="v num">{#if hasStats(w) && !gone}{formatPercent(w.cpuPercent)}{:else}<span class="quiet">–</span>{/if}</td>
+              <td class="v num">{#if hasStats(w) && !gone && w.memBytes !== null}{formatBytes(w.memBytes)}{:else}<span class="quiet">–</span>{/if}</td>
               <td class="acts">
                 <a class="icon-btn" href="{detailHref(w.id)}?tab=console" use:link title="Console" aria-label="Console of {w.name}"><Icon name="terminal" /></a>
                 <a class="icon-btn" href="{detailHref(w.id)}?tab=logs" use:link title="Logs" aria-label="Logs of {w.name}"><Icon name="logs" /></a>
@@ -52,8 +61,8 @@
         </tbody>
       </table>
     </section>
-    <AppBackups {app} />
-    <AppHistory {app} />
+    {#if !device}<AppBackups {app} />{/if}
+    {#if !gone}<AppHistory {app} />{/if}
     <AppDetails {app} details={details.value} />
   {/if}
 </main>

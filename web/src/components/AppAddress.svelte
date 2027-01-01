@@ -3,6 +3,7 @@
   // and Display action (for virtual machines).
   import Icon from './Icon.svelte';
   import { appPorts, mainPort } from '../lib/apps.js';
+  import { hostFor } from '../lib/live.svelte.js';
   import { notify } from '../lib/notices.svelte.js';
   import { link } from '../lib/router.svelte.js';
 
@@ -10,7 +11,7 @@
   const vm = $derived(app.kind === 'vm' ? app.items[0] : null);
   const ports = $derived(appPorts(app));
   const main = $derived(mainPort(app));
-  const hostname = typeof location === 'undefined' ? '' : location.hostname;
+  const hostname = $derived(hostFor(app));
 
   async function copy(text, message = 'Address copied') {
     try {

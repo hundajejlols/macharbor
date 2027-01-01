@@ -1,6 +1,7 @@
 // Facts about an app that the live list leaves out: when it was created and
 // started, and its folders.
 import { api } from './api.js';
+import { deviceOf } from './live.svelte.js';
 import { backups } from './backups.svelte.js';
 import { pending } from './workload-actions.svelte.js';
 
@@ -13,7 +14,7 @@ export function watchDetails(get) {
   const key = $derived.by(() => {
     const app = get();
     if (!app || app.kind === 'machine') return '';
-    return JSON.stringify([app.kind, app.kind === 'compose' ? app.name : app.items[0].id, app.items.map((w) => [w.id, w.state]), pending[app.id] || '', backups.list?.job?.state || '']);
+    return JSON.stringify([app.kind, app.kind === 'compose' ? app.ref : app.items[0].id, app.items.map((w) => [w.id, w.state]), pending[app.id] || '', backups.list?.job?.state || '', deviceOf(app)?.link || '']);
   });
   $effect(() => {
     if (!key) {

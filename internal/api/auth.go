@@ -81,8 +81,17 @@ func (s *server) requireAuth(next http.Handler) http.Handler {
 			}
 		}
 		ctx := context.WithValue(r.Context(), ctxKey{}, authCtx{token: token, session: sess})
+		defer s.changed(r)
 		next.ServeHTTP(w, r.WithContext(tasklog.WithUser(ctx, sess.Username)))
 	})
+}
+
+// changed notes the end of a request that may have changed something, so that
+// handleEvents drops a list read before it.
+func (s *server) changed(r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		s.changes.Add(1)
+	}
 }
 
 func current(r *http.Request) authCtx {

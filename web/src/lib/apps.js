@@ -1,5 +1,6 @@
 // Apps: what the overview lists. A Compose project is one app, and so is each
 // other container and machine.
+import { inDevice } from './devices.js';
 import { hasStats, workloadSample } from './detail.js';
 import { parsePorts } from './format.js';
 import { detailHref, projectHref } from './match.js';
@@ -11,9 +12,10 @@ export function buildApps(workloads) {
   const byID = new Map();
   for (const w of [...(workloads || [])].sort(compareWorkloads)) {
     const project = w.kind === 'container' && w.composeProject;
-    const id = project ? `project/${project}` : w.id;
+    const ref = project ? inDevice(w.device, project) : undefined; // names the project in calls
+    const id = project ? `project/${ref}` : w.id;
     if (!byID.has(id)) {
-      byID.set(id, { id, kind: project ? 'compose' : w.kind, name: project || w.name, href: project ? projectHref(project) : detailHref(w.id), items: [] });
+      byID.set(id, { id, kind: project ? 'compose' : w.kind, ref, device: w.device || '', name: project || w.name, href: project ? projectHref(ref) : detailHref(w.id), items: [] });
     }
     byID.get(id).items.push(w);
   }
@@ -25,7 +27,7 @@ function readings(items) {
   const on = items.filter((w) => w.state !== 'stopped');
   if (on.length === 0 || !on.every(hasStats)) return { cpu: null, mem: null };
   const sum = (field) => on.reduce((n, w) => n + (w[field] || 0), 0);
-  return { cpu: sum('cpuPercent'), mem: sum('memBytes') };
+  return { cpu: sum('cpuPercent'), mem: on.some((w) => w.memBytes === null) ? null : sum('memBytes') };
 }
 
 // appSample is the live value of an app for the hour chart, or null.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/hundajejlols/macharbor/internal/auth"
 	"github.com/hundajejlols/macharbor/internal/consolelogin"
+	"github.com/hundajejlols/macharbor/internal/devices"
 	"github.com/hundajejlols/macharbor/internal/engine"
 	"github.com/hundajejlols/macharbor/internal/execx"
 	"github.com/hundajejlols/macharbor/internal/hoststats"
@@ -110,6 +111,8 @@ type Options struct {
 	Library Library
 	// Settings serves /api/settings; nil means that it is not available.
 	Settings *PanelSettings
+	// Devices are the paired Linux devices; nil means that there are none.
+	Devices *devices.Manager
 	// FirstRun is the unfinished setup; nil means that there is none.
 	FirstRun *FirstRun
 }
@@ -151,6 +154,7 @@ func NewServer(reg *engine.Registry, opts Options) http.Handler {
 	s.serverSetupRoutes(mux)
 	s.restartRoutes(mux)
 	s.settingsRoutes(mux)
+	s.deviceRoutes(mux)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.HandleFunc("/", staticHandler(s.opts.Static))
 	return securityHeaders(s.requireAuth(mux))
@@ -245,6 +249,7 @@ type server struct {
 	displayTickets *displayTicketStore
 	idle           atomic.Int64                      // time.Duration, see Options.ConsoleIdle
 	names          atomic.Pointer[map[string]string] // workload ID -> name
+	changes        atomic.Int64                      // finished requests that may have changed something
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -270,8 +275,9 @@ func writeError(w http.ResponseWriter, err error) {
 
 // answer is an error with a ready answer for the user.
 type answer struct {
-	code int
-	msg  string
+	code  int
+	msg   string
+	field string // the part of the request that it is about; may be empty
 }
 
 func (a answer) Error() string { return a.msg }
@@ -286,7 +292,11 @@ func errorAnswer(err error) (code int, body map[string]string) {
 	msg := func(code int, s string) (int, map[string]string) { return code, map[string]string{"error": s} }
 	switch {
 	case errors.As(err, &an):
-		return msg(an.code, an.msg)
+		code, body = msg(an.code, an.msg)
+		if an.field != "" {
+			body["field"] = an.field
+		}
+		return code, body
 	case errors.As(err, &ie):
 		return msg(http.StatusBadRequest, "Invalid data: "+ie.Detail)
 	case errors.As(err, &ce):

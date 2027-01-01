@@ -305,3 +305,53 @@ func TestEventsEndOnLogout(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+// slowList answers its first List only after release, with what there was when
+// it was asked.
+type slowList struct {
+	fake
+	asked, release chan struct{}
+	gone           atomic.Bool
+	first          atomic.Bool
+}
+
+func (p *slowList) List(context.Context) ([]engine.Workload, error) {
+	w := engine.Workload{ID: "orbstack/container/a", Engine: "orbstack", Kind: engine.KindContainer, Name: "a"}
+	if p.gone.Load() {
+		return nil, nil
+	}
+	if p.first.CompareAndSwap(false, true) {
+		close(p.asked)
+		<-p.release
+	}
+	return []engine.Workload{w}, nil
+}
+
+func (p *slowList) Remove(context.Context, string) error { p.gone.Store(true); return nil }
+
+// A list that was being read during a change is older than the change: it would
+// bring a deleted app back.
+func TestEventsDropAListOlderThanAChange(t *testing.T) {
+	p := &slowList{fake: fake{avail: true}, asked: make(chan struct{}), release: make(chan struct{})}
+	s := newTestServerOpts(t, engine.NewRegistry(p), func(o *Options) { o.Host = &fakeHost{} })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sc, closeFn := openStream(t, s, ctx)
+	defer closeFn()
+	<-p.asked
+	if rec := s.do("DELETE", "/api/workloads/orbstack/container/a", ""); rec.Code >= 300 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	close(p.release)
+	for event := ""; sc.Scan(); {
+		if name, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+			event = name
+		} else if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok && event == "workloads" {
+			if strings.Contains(data, `"name":"a"`) {
+				t.Fatalf("the deleted app came back: %s", data)
+			}
+			return
+		}
+	}
+	t.Fatal("no list")
+}

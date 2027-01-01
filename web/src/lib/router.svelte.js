@@ -1,10 +1,12 @@
 // Minimal History API router. Paths: /, /w/<id...>, /p/<project>,
-// /new/{container,compose,machine,vm}, /settings/<section>. ?tab= names the tab of a page.
+// /d/<device>, /new/{container,compose,machine,vm,device}, /settings/<section>.
+// ?tab= names the tab of a page, ?on= the device for something new.
 import { match } from './match.js';
 
 let path = $state(typeof location === 'undefined' ? '/' : location.pathname);
-const readTab = () => (typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('tab') || '');
-let tab = $state(readTab());
+const read = (name) => (typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get(name) || '');
+let tab = $state(read('tab'));
+let on = $state(read('on'));
 
 export const router = {
   get path() {
@@ -12,6 +14,9 @@ export const router = {
   },
   get tab() {
     return tab;
+  },
+  get on() {
+    return on;
   },
   get route() {
     return match(path);
@@ -23,14 +28,16 @@ export function navigate(to, { replace = false } = {}) {
     history[replace ? 'replaceState' : 'pushState'](null, '', to);
   }
   path = location.pathname;
-  tab = readTab();
+  tab = read('tab');
+  on = read('on');
   window.scrollTo(0, 0);
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     path = location.pathname;
-    tab = readTab();
+    tab = read('tab');
+    on = read('on');
   });
 }
 

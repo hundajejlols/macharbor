@@ -121,6 +121,9 @@ describe('request', () => {
 });
 
 describe('workloadPath', () => {
+  it('refuses an id that leads somewhere else', () => {
+    expect(() => workloadPath('@ab12/docker/container/../../../x', 'stop')).toThrow('Object not found');
+  });
   it('keeps the slashes of an ID in the URL path', () => {
     expect(workloadPath('orbstack/container/3f9a', 'start')).toBe('/api/workloads/orbstack/container/3f9a/start');
     expect(workloadPath('orbstack/machine/ubuntu-test')).toBe('/api/workloads/orbstack/machine/ubuntu-test');

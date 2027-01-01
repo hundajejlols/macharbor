@@ -1,4 +1,5 @@
 // The left list, and how workloads are named, sorted and filtered.
+import { inDevice } from './devices.js';
 import { STATE_LABEL } from './format.js';
 import { detailHref, projectHref } from './match.js';
 import { vmOSLabel } from './vms.js';
@@ -33,7 +34,7 @@ export function listRows(workloads, route) {
   return [...(workloads || [])].sort(compareWorkloads).map((w) => {
     const kind = KIND[w.kind] || { icon: 'box', label: 'Object' };
     const state = STATE_LABEL[w.state] || STATE_LABEL.unknown;
-    const project = w.kind === 'container' && w.composeProject;
+    const project = w.kind === 'container' && w.composeProject && inDevice(w.device, w.composeProject);
     let current;
     if (route.name === 'detail' && route.params.id === w.id) current = 'page';
     else if (project && route.name === 'project' && route.params.id === project) current = 'true';
