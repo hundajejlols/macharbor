@@ -6,6 +6,19 @@ things.
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+Linux devices: manage the containers of a Raspberry Pi from the panel on your Mac. Use **Update** in
+the panel or run `macharbor update`; your account, settings and backups stay as they are.
+
+- **Add device**, in the list on the left: run one command on a Raspberry Pi or another 64-bit Linux
+  computer, enter the address and code it shows, and its apps appear under its name. Start, stop, logs,
+  console, charts, new containers and Compose projects work as on the Mac. The device gets only a small
+  background service, no second panel. See the [guide](docs/linux-devices.md).
+- A device that is off shows its last known apps and what to do. The app library and backups work
+  only for the Mac so far.
+- **A deleted app** no longer comes back to the list for a moment.
+
 ## [0.8.0] - 2026-12-27
 
 An app library: pick a service, click once, and it runs. Use **Update** in the panel or run

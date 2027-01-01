@@ -1,16 +1,12 @@
 # Linux devices, such as a Raspberry Pi
 
-> [!NOTE]
-> **Not released yet.** This comes with MacHarbor 0.9.0. Until then the command
-> below finds no file to download, and the panel has no **Add device**.
-
 Manage the containers of a Raspberry Pi or another Linux computer from the
 MacHarbor panel on your Mac. The device runs only a small service in the
 background, without a panel of its own.
 
 ## What you need
 
-- MacHarbor on a Mac in the same home network
+- MacHarbor 0.9.0 or newer on a Mac in the same home network
 - A 64-bit Linux with systemd, such as DietPi, Raspberry Pi OS (64-bit) or Debian,
   on an ARM64 or x86-64 processor
 
@@ -35,6 +31,10 @@ enter both. The code works once, for 10 minutes.
 - You can start, stop, restart, create and delete containers and Compose projects,
   read logs and open a console. A console asks for your panel login.
 - The App library and backups work only for the Mac so far.
+- If the memory of apps says "Not measured", the system does not count it for
+  containers. This is how a Raspberry Pi comes. Everything else works.
+- **Open** uses the address of the device, so it works in its own network, not
+  over Tailscale to the Mac.
 - **Remove device** disconnects it. Its apps stay there and keep running.
 
 ## Everyday commands
